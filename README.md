@@ -12,4 +12,6 @@ This adds a level of immersion that they need for a clunky 3-D goggle headset. I
 Using ChatGPT-5, I described the general idea and asked for a project scaffold. We got it working on Safari if you want step-by-step from your face detection to the scene.
 
 # Vibe Coding Notes
+Duration: ~3 hours, start to finish.
+
 As I played around with it, I realized the camera motion needed to be changed instead of rotating the camera around the origin when I move my head I need to translate it side to side. By moving up and down, I realized I was centered on the floor and so I added the camera height, not a fire along the way we added some sliders to help debug the exact parameter values.
