@@ -31,11 +31,18 @@ export function useFaceTracking(videoRef) {
       const leftEye = landmarks[33];
       const rightEye = landmarks[263];
 
-      // Normalize to center screen
-      const x = nose.x - 0.5;
-      const y = nose.y - 0.5;
-      const eyeDist = Math.abs(leftEye.x - rightEye.x);
-      const z = 1 / (eyeDist || 1);
+// Midpoint between eyes
+const eyeCenterX = (leftEye.x + rightEye.x) / 2;
+const eyeCenterY = (leftEye.y + rightEye.y) / 2;
+
+// Compute normalized screen offset of eye center
+const x = eyeCenterX - 0.5;
+const y = eyeCenterY - 0.5;
+
+// Depth still from eye separation
+const eyeDist = Math.abs(leftEye.x - rightEye.x);
+const z = 1 / (eyeDist || 1);
+
 
       // filter small noise
       let filtered = applyDeadzone({ x, y, z }, 0.01);
