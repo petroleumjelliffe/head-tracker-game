@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { FaceMesh } from "@mediapipe/face_mesh";
 import { Camera } from "@mediapipe/camera_utils";
+import { smoothPose, applyDeadzone } from "../utils/smoothing";
+
 
 export function useFaceTracking(videoRef) {
   const [pose, setPose] = useState({ x: 0, y: 0, z: 0 });
+  const prevPoseRef = useRef(null);
 
   useEffect(() => {
     if (!videoRef.current) return;
@@ -34,7 +37,14 @@ export function useFaceTracking(videoRef) {
       const eyeDist = Math.abs(leftEye.x - rightEye.x);
       const z = 1 / (eyeDist || 1);
 
-      setPose({ x, y, z });
+      // filter small noise
+      let filtered = applyDeadzone({ x, y, z }, 0.01);
+
+      // smooth transitions
+      const smoothed = smoothPose(prevPoseRef.current, filtered, 0.15);
+      prevPoseRef.current = smoothed;
+
+      setPose(smoothed);
     });
 
     // ✅ Safari-safe Camera setup
@@ -66,7 +76,7 @@ export function useFaceTracking(videoRef) {
         }
       }
     };
-  }, []); // ✅ only run once
+  }, [videoRef]); // ✅ only run once
 
   return pose;
 }
