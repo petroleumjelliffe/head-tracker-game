@@ -32,14 +32,14 @@ function PoseCameraController({ pose }) {
   return null; // this component just controls the camera
 }
 
-export default function Scene({ pose }) {
+export default function Scene({ pose, scale = 6, depthBase = 3 }) {
   return (
     <Canvas
       style={{ width: "100%", height: 500, background: "#111" }}
       camera={{ position: [0, 0, 3], fov: 75, near: 0.1, far: 100 }}
       frameloop="always"
     >
-      <PoseCameraController pose={pose} />
+      <PoseCameraController pose={pose} scale={scale} depthBase={depthBase} />
 
       {/* Lights */}
       <ambientLight intensity={0.6} />
