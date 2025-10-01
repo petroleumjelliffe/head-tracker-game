@@ -1,16 +1,15 @@
-# React + Vite
+# Head-tracked 3D Board Game Viewer (Vibe-coded)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Side note: my first foray into vibe coding!  I'm working on a few projects I've had kicking around in my head for a while.
 
-Currently, two official plugins are available:
+## Description
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+A head tracked viewer for a treaty game board. Move your head closer to the screen to zoom in move your head side to side to change viewing angle. Just like in real life.
 
-## React Compiler
+This adds a level of immersion that they need for a clunky 3-D goggle headset. It's surprisingly effective, requires a little bit of fine-tuning.
 
-The React Compiler is not enabled on this template. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+# Built With
+Using ChatGPT-5, I described the general idea and asked for a project scaffold. We got it working on Safari if you want step-by-step from your face detection to the scene.
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+# Vibe Coding Notes
+As I played around with it, I realized the camera motion needed to be changed instead of rotating the camera around the origin when I move my head I need to translate it side to side. By moving up and down, I realized I was centered on the floor and so I added the camera height, not a fire along the way we added some sliders to help debug the exact parameter values.
