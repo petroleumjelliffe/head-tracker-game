@@ -36,8 +36,9 @@ const eyeCenterX = (leftEye.x + rightEye.x) / 2;
 const eyeCenterY = (leftEye.y + rightEye.y) / 2;
 
 // Compute normalized screen offset of eye center
-const x = eyeCenterX - 0.5;
-const y = eyeCenterY - 0.5;
+const noseInfluence = 0.2; // tweak between 0 (none) and 1 (full)
+const x = (eyeCenterX - 0.5) * (1 - noseInfluence) + (nose.x - 0.5) * noseInfluence;
+const y = eyeCenterY - 0.5 +8;
 
 // Depth still from eye separation
 const eyeDist = Math.abs(leftEye.x - rightEye.x);
@@ -45,7 +46,7 @@ const z = 1 / (eyeDist || 1);
 
 
       // filter small noise
-      let filtered = applyDeadzone({ x, y, z }, 0.01);
+      let filtered = applyDeadzone({ x, y, z }, [0.01, .05, 0.01]);
 
       // smooth transitions
       const smoothed = smoothPose(prevPoseRef.current, filtered, 0.15);

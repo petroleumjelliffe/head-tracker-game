@@ -14,10 +14,11 @@ export function smoothPose(prevPose, newPose, alpha = 0.15) {
 /**
  * Deadzone filter — ignores small motion within threshold.
  */
-export function applyDeadzone(pose, threshold = 0.01) {
+export function applyDeadzone(pose, threshold = [0.01, 0.01, 0.01]) {
+    const [x,y,z] = threshold
   return {
-    x: Math.abs(pose.x) < threshold ? 0 : pose.x,
-    y: Math.abs(pose.y) < threshold ? 0 : pose.y,
+    x: Math.abs(pose.x) < x ? 0 : pose.x,
+    y: Math.abs(pose.y) < y ? 0 : pose.y,
     z: pose.z, // usually skip deadzone on depth
   };
 }

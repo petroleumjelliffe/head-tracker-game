@@ -12,6 +12,8 @@ export default function App() {
   const [scale, setScale] = useState(6);
   const [depthBase, setDepthBase] = useState(3);
   const [smoothing, setSmoothing] = useState(0.15);
+  const [cameraHeight, setCameraHeight] = useState(0);
+
 
   // Apply calibration offset
   const pose = {
@@ -71,6 +73,18 @@ export default function App() {
             onChange={(e) => setSmoothing(parseFloat(e.target.value))}
           />
         </div>
+        <div>
+          <label>Camera Height (Y offset): {cameraHeight.toFixed(1)}</label>
+          <input
+            type="range"
+            min="-2"
+            max="5"
+            step="0.1"
+            value={cameraHeight}
+            onChange={(e) => setCameraHeight(parseFloat(e.target.value))}
+          />
+        </div>
+
 
         <div style={{ fontSize: "0.9rem", marginTop: "1rem" }}>
           <strong>Pose:</strong> X: {pose.x.toFixed(3)} | Y: {pose.y.toFixed(3)} | Z: {pose.z.toFixed(3)}
@@ -84,7 +98,7 @@ export default function App() {
         </div>
 
         <div style={{ width: "640px" }}>
-          <Scene pose={pose} scale={scale} depthBase={depthBase} />
+          <Scene pose={pose} scale={scale} depthBase={depthBase} cameraHeight={cameraHeight} />
         </div>
       </div>
     </div>
