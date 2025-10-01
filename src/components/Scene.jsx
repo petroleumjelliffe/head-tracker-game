@@ -57,7 +57,9 @@ const mappedZ = depthBase + zoom;
 export default function Scene({ pose, scale = 6, depthBase = 3, cameraHeight = 0 }) {
   return (
     <Canvas
-      style={{ width: "100%", height: 500, background: "#111" }}
+      style={{ 
+    top: 0,
+    left: 0, width: "100%", height: "100%", background: "#111" }}
       camera={{ position: [0, 0, 3], fov: 75, near: 0.1, far: 100 }}
       frameloop="always"
     >
