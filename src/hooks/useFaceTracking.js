@@ -8,7 +8,6 @@ export function useFaceTracking(videoRef) {
   useEffect(() => {
     if (!videoRef.current) return;
 
-    // Initialize FaceMesh
     const faceMesh = new FaceMesh({
       locateFile: (file) =>
         `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`,
@@ -16,43 +15,58 @@ export function useFaceTracking(videoRef) {
 
     faceMesh.setOptions({
       maxNumFaces: 1,
-      refineLandmarks: true, // improves eye/nose accuracy
-      minDetectionConfidence: 0.5,
-      minTrackingConfidence: 0.5,
+      refineLandmarks: true,
+      minDetectionConfidence: 0.6,
+      minTrackingConfidence: 0.6,
     });
 
     faceMesh.onResults((results) => {
       if (!results.multiFaceLandmarks?.length) return;
 
       const landmarks = results.multiFaceLandmarks[0];
-      // Example points:
-      const nose = landmarks[1]; // Nose tip
+      const nose = landmarks[1];
       const leftEye = landmarks[33];
       const rightEye = landmarks[263];
 
-      // Compute approximate head position (centered around 0)
+      // Normalize to center screen
       const x = nose.x - 0.5;
       const y = nose.y - 0.5;
       const eyeDist = Math.abs(leftEye.x - rightEye.x);
-      const z = 1 / eyeDist; // rough inverse of distance
+      const z = 1 / (eyeDist || 1);
 
       setPose({ x, y, z });
     });
 
-    const camera = new Camera(videoRef.current, {
-      onFrame: async () => {
-        await faceMesh.send({ image: videoRef.current });
-      },
-      width: 640,
-      height: 480,
-    });
+    // ✅ Safari-safe Camera setup
+    let camera;
 
-    camera.start();
+    try {
+      camera = new Camera(videoRef.current, {
+        onFrame: async () => {
+          if (videoRef.current?.readyState >= 2) {
+            // Safari requires checking readyState before sending
+            await faceMesh.send({ image: videoRef.current });
+          }
+        },
+        width: 640,
+        height: 480,
+      });
+
+      camera.start();
+    } catch (err) {
+      console.error("Error initializing MediaPipe Camera:", err);
+    }
 
     return () => {
-      camera.stop();
+      if (camera) {
+        try {
+          camera.stop();
+        } catch (err) {
+          console.warn("Camera stop failed:", err);
+        }
+      }
     };
-  }, [videoRef]);
+  }, []); // ✅ only run once
 
   return pose;
 }
