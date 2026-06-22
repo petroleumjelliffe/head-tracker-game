@@ -1,72 +1,102 @@
-import React, { useRef, useState } from "react";
-import VideoFeed from "./components/VideoFeed";
-import { useFaceTracking } from "./hooks/useFaceTracking";
+import React, { useState } from "react";
 import Scene from "./components/Scene";
+import CalibrationWizard, {
+  loadCalibration,
+  toBackendConfig,
+} from "./components/CalibrationWizard";
+import { useAprilTagTracking } from "./hooks/useAprilTagTracking";
 
 export default function App() {
-  const videoRef = useRef(null);
-  const rawPose = useFaceTracking(videoRef);
+  const [calibration, setCalibration] = useState(loadCalibration);
+  const [showCalibration, setShowCalibration] = useState(false);
 
-  // Calibration + sensitivity settings
-  const [zeroPose, setZeroPose] = useState({ x: 0, y: 0, z: 1 });
-  const [scale, setScale] = useState(6);
-  const [depthBase, setDepthBase] = useState(3);
-  const [smoothing, setSmoothing] = useState(0.15);
-  const [cameraHeight, setCameraHeight] = useState(0);
+  const { pose: rawPose, connected, detected, livePixelWidth, updateCalibration } =
+    useAprilTagTracking(toBackendConfig(calibration));
 
+  const [zeroPose, setZeroPose] = useState({ x: 0, y: 0, z: 60 });
+  const [scale, _setScale] = useState(0.05);
+  const [depthBase, _setDepthBase] = useState(3);
+  const [cameraHeight, _setCameraHeight] = useState(0);
 
-  // Apply calibration offset
   const pose = {
-    x: rawPose.x - zeroPose.x,
-    y: rawPose.y - zeroPose.y,
-    z: rawPose.z / zeroPose.z,
+    x: (rawPose.x - zeroPose.x) * scale,
+    y: (rawPose.y - zeroPose.y) * scale,
+    z: depthBase + (rawPose.z - zeroPose.z) * -0.02,
   };
 
-  const handleRecenter = () => {
+  function handleRecenter() {
     setZeroPose(rawPose);
-  };
+  }
+
+  function handleCalibrationComplete(newCal) {
+    setCalibration(newCal);
+    updateCalibration(toBackendConfig(newCal));
+    setShowCalibration(false);
+  }
 
   return (
-    <div style={{ textAlign: "center", color: "#eee", background: "#181818", minHeight: "100vh", padding: "1rem" }}>
-      <h2>Head-Tracked 3D Scene</h2>
+    <div
+      style={{
+        background: "#181818",
+        minHeight: "100vh",
+        position: "relative",
+        overflow: "hidden",
+      }}
+    >
+      {showCalibration && (
+        <CalibrationWizard
+          onComplete={handleCalibrationComplete}
+          wsConnected={connected}
+          liveDistance={rawPose.z}
+          livePixelWidth={livePixelWidth}
+        />
+      )}
 
-
-
-      {/* Scene + Video */}
-      <div style={{ display: "flex", justifyContent: "center", gap: "2rem" }}>
-        <div style={{ display: "none" }}>
-          <VideoFeed ref={videoRef} />
-        </div>
-
-              {/* Recenter button */}
-      <button
-        onClick={handleRecenter}
+      <div
         style={{
           position: "absolute",
           top: "1rem",
           right: "1rem",
-          padding: "0.5rem 1rem",
-          fontSize: "1rem",
-          borderRadius: "8px",
-          border: "none",
-          background: "rgba(255,255,255,0.15)",
-          color: "#fff",
-          cursor: "pointer",
-          backdropFilter: "blur(6px)",
-          transition: "background 0.2s",
+          display: "flex",
+          flexDirection: "column",
+          gap: "0.5rem",
+          zIndex: 10,
         }}
-        onMouseEnter={(e) => (e.target.style.background = "rgba(255,255,255,0.25)")}
-        onMouseLeave={(e) => (e.target.style.background = "rgba(255,255,255,0.15)")}
       >
-        Recenter Head
-      </button>
-
-
-        {/* 3D scene */}
-        <Scene pose={pose} scale={scale} depthBase={depthBase} cameraHeight={cameraHeight} />
-
-        
+        <button onClick={handleRecenter} style={btnStyle}>
+          Recenter
+        </button>
+        <button onClick={() => setShowCalibration(true)} style={btnStyle}>
+          Calibrate
+        </button>
+        <span
+          style={{
+            fontSize: "0.75rem",
+            textAlign: "center",
+            color: connected ? (detected ? "#6f6" : "#fa0") : "#f87",
+          }}
+        >
+          {connected ? (detected ? "● Tracking" : "● Connected") : "○ Disconnected"}
+        </span>
       </div>
+
+      <Scene
+        pose={pose}
+        scale={scale}
+        depthBase={depthBase}
+        cameraHeight={cameraHeight}
+      />
     </div>
   );
 }
+
+const btnStyle = {
+  padding: "0.5rem 1rem",
+  fontSize: "0.9rem",
+  borderRadius: 8,
+  border: "none",
+  background: "rgba(255,255,255,0.15)",
+  color: "#fff",
+  cursor: "pointer",
+  backdropFilter: "blur(6px)",
+};
