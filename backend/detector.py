@@ -92,6 +92,8 @@ def detect_pose(frame: np.ndarray, config: CameraConfig) -> Pose:
 
     # Object points: tag corners in 3D (z=0 plane, centered at origin)
     # pupil_apriltags corner order: bottom-left, bottom-right, top-right, top-left
+    # TODO: verify this order against a live detection — wrong ordering silently produces
+    # plausible-looking results with a flipped axis. Print tag.corners to confirm.
     half = config.tag_size_m / 2.0
     obj_pts = np.array([
         [-half,  half, 0],
