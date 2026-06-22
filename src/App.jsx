@@ -47,7 +47,7 @@ export default function App() {
         <CalibrationWizard
           onComplete={handleCalibrationComplete}
           wsConnected={connected}
-          liveDistance={rawPose.z}
+          liveDistance={detected ? rawPose.z : null}
           livePixelWidth={livePixelWidth}
         />
       )}

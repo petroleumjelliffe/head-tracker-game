@@ -19,25 +19,25 @@ app.add_middleware(
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
 
-    # First message from client is the config
     raw = await websocket.receive_text()
     cfg = json.loads(raw)
 
-    config = CameraConfig(
-        image_width=cfg.get("image_width", 640),
-        image_height=cfg.get("image_height", 480),
-        tag_size_m=cfg["tag_size_m"],
-        fx=cfg.get("fx", 0.0),
-        fy=cfg.get("fy", 0.0),
-        cx=cfg.get("cx", 0.0),
-        cy=cfg.get("cy", 0.0),
-    )
-
-    offsets = {
-        "camera_to_screen_x_cm": cfg.get("camera_to_screen_x_cm", 0.0),
-        "camera_to_screen_y_cm": cfg.get("camera_to_screen_y_cm", 20.0),
-        "tag_to_eye_y_cm":       cfg.get("tag_to_eye_y_cm", 10.0),
-        "tag_to_eye_z_cm":       cfg.get("tag_to_eye_z_cm", 2.0),
+    live = {
+        "config": CameraConfig(
+            image_width=cfg.get("image_width", 640),
+            image_height=cfg.get("image_height", 480),
+            tag_size_m=cfg.get("tag_size_m", 0.089),
+            fx=cfg.get("fx", 0.0),
+            fy=cfg.get("fy", 0.0),
+            cx=cfg.get("cx", 0.0),
+            cy=cfg.get("cy", 0.0),
+        ),
+        "offsets": {
+            "camera_to_screen_x_cm": cfg.get("camera_to_screen_x_cm", 0.0),
+            "camera_to_screen_y_cm": cfg.get("camera_to_screen_y_cm", 20.0),
+            "tag_to_eye_y_cm":       cfg.get("tag_to_eye_y_cm", 10.0),
+            "tag_to_eye_z_cm":       cfg.get("tag_to_eye_z_cm", 2.0),
+        },
     }
 
     cap = cv2.VideoCapture(0)
@@ -46,6 +46,31 @@ async def websocket_endpoint(websocket: WebSocket):
         await websocket.close()
         return
 
+    async def receive_config_updates():
+        try:
+            while True:
+                text = await websocket.receive_text()
+                upd = json.loads(text)
+                live["config"] = CameraConfig(
+                    image_width=upd.get("image_width", 640),
+                    image_height=upd.get("image_height", 480),
+                    tag_size_m=upd.get("tag_size_m", 0.089),
+                    fx=upd.get("fx", 0.0),
+                    fy=upd.get("fy", 0.0),
+                    cx=upd.get("cx", 0.0),
+                    cy=upd.get("cy", 0.0),
+                )
+                live["offsets"] = {
+                    "camera_to_screen_x_cm": upd.get("camera_to_screen_x_cm", 0.0),
+                    "camera_to_screen_y_cm": upd.get("camera_to_screen_y_cm", 20.0),
+                    "tag_to_eye_y_cm":       upd.get("tag_to_eye_y_cm", 10.0),
+                    "tag_to_eye_z_cm":       upd.get("tag_to_eye_z_cm", 2.0),
+                }
+        except Exception:
+            pass
+
+    recv_task = asyncio.create_task(receive_config_updates())
+
     try:
         while True:
             ret, frame = cap.read()
@@ -53,12 +78,12 @@ async def websocket_endpoint(websocket: WebSocket):
                 await asyncio.sleep(0.033)
                 continue
 
-            pose = detect_pose(frame, config)
+            pose = detect_pose(frame, live["config"])
 
             if pose.detected:
                 eye = apply_calibration_offsets(
                     tx=pose.tx, ty=pose.ty, tz=pose.tz,
-                    **offsets,
+                    **live["offsets"],
                 )
                 payload = {
                     "eye_x": eye["eye_x"],
@@ -71,9 +96,10 @@ async def websocket_endpoint(websocket: WebSocket):
                 payload = {"detected": False}
 
             await websocket.send_json(payload)
-            await asyncio.sleep(0.033)   # ~30 fps
+            await asyncio.sleep(0.033)
 
     except WebSocketDisconnect:
         pass
     finally:
+        recv_task.cancel()
         cap.release()

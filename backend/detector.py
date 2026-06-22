@@ -4,6 +4,8 @@ import numpy as np
 import cv2
 from pupil_apriltags import Detector
 
+_detector = Detector(families="tag36h11")
+
 
 @dataclass
 class CameraConfig:
@@ -72,8 +74,7 @@ def estimate_fx_from_detection(
 def detect_pose(frame: np.ndarray, config: CameraConfig) -> Pose:
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
-    detector = Detector(families="tag36h11")
-    detections = detector.detect(gray)
+    detections = _detector.detect(gray)
 
     if not detections:
         return Pose(detected=False)
