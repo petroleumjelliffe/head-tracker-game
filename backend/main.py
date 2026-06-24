@@ -19,7 +19,10 @@ app.add_middleware(
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
 
-    raw = await websocket.receive_text()
+    try:
+        raw = await websocket.receive_text()
+    except WebSocketDisconnect:
+        return  # client closed before sending config (React StrictMode double-effect in dev)
     cfg = json.loads(raw)
 
     live = {
@@ -98,7 +101,7 @@ async def websocket_endpoint(websocket: WebSocket):
             await websocket.send_json(payload)
             await asyncio.sleep(0.033)
 
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
         recv_task.cancel()
