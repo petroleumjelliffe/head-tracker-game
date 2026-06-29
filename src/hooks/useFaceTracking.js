@@ -38,7 +38,7 @@ const eyeCenterY = (leftEye.y + rightEye.y) / 2;
 // Compute normalized screen offset of eye center
 const noseInfluence = 0.2; // tweak between 0 (none) and 1 (full)
 const x = (eyeCenterX - 0.5) * (1 - noseInfluence) + (nose.x - 0.5) * noseInfluence;
-const y = eyeCenterY - 0.5 +8;
+const y = eyeCenterY - 0.5;
 
 // Depth still from eye separation
 const eyeDist = Math.abs(leftEye.x - rightEye.x);

@@ -4,14 +4,17 @@ import CalibrationWizard, {
   loadCalibration,
   toBackendConfig,
 } from "./components/CalibrationWizard";
+import CameraSelector from "./components/CameraSelector";
 import { useAprilTagTracking } from "./hooks/useAprilTagTracking";
 
 export default function App() {
   const [calibration, setCalibration] = useState(loadCalibration);
   const [showCalibration, setShowCalibration] = useState(false);
+  const [cameraIndex, setCameraIndex] = useState(0);
+  const [showCameraSelector, setShowCameraSelector] = useState(false);
 
   const { pose: rawPose, connected, detected, livePixelWidth, updateCalibration } =
-    useAprilTagTracking(toBackendConfig(calibration));
+    useAprilTagTracking(toBackendConfig(calibration), cameraIndex);
 
   const [zeroPose, setZeroPose] = useState({ x: 0, y: 0, z: 60 });
   const [scale, _setScale] = useState(0.05);
@@ -38,7 +41,8 @@ export default function App() {
     <div
       style={{
         background: "#181818",
-        minHeight: "100vh",
+        width: "100%",
+        height: "100vh",
         position: "relative",
         overflow: "hidden",
       }}
@@ -49,6 +53,14 @@ export default function App() {
           wsConnected={connected}
           liveDistance={detected ? rawPose.z : null}
           livePixelWidth={livePixelWidth}
+        />
+      )}
+
+      {showCameraSelector && (
+        <CameraSelector
+          currentIndex={cameraIndex}
+          onSelect={(idx) => { setCameraIndex(idx); setShowCameraSelector(false); }}
+          onClose={() => setShowCameraSelector(false)}
         />
       )}
 
@@ -68,6 +80,9 @@ export default function App() {
         </button>
         <button onClick={() => setShowCalibration(true)} style={btnStyle}>
           Calibrate
+        </button>
+        <button onClick={() => setShowCameraSelector(true)} style={btnStyle}>
+          Camera {cameraIndex}
         </button>
         <span
           style={{

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import subprocess
 import cv2
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,6 +14,38 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.get("/cameras")
+async def list_cameras():
+    """Scan camera indices 0-4 and return which are readable.
+    Calling read() here triggers the macOS TCC permission dialog
+    (attributed to VS Code when run from its integrated terminal)."""
+    sys_names: list[str] = []
+    try:
+        result = subprocess.run(
+            ["system_profiler", "SPCameraDataType", "-json"],
+            capture_output=True, text=True, timeout=5,
+        )
+        data = json.loads(result.stdout)
+        sys_names = [c.get("_name", "") for c in data.get("SPCameraDataType", [])]
+    except Exception:
+        pass
+
+    cameras = []
+    name_pos = 0
+    for i in range(5):
+        cap = cv2.VideoCapture(i)
+        if not cap.isOpened():
+            cap.release()
+            continue
+        ret, _ = cap.read()
+        cap.release()
+        name = sys_names[name_pos] if name_pos < len(sys_names) else f"Camera {i}"
+        name_pos += 1
+        cameras.append({"index": i, "name": name, "readable": ret})
+
+    return {"cameras": cameras}
 
 
 @app.websocket("/ws")
@@ -43,7 +76,7 @@ async def websocket_endpoint(websocket: WebSocket):
         },
     }
 
-    cap = cv2.VideoCapture(0)
+    cap = cv2.VideoCapture(cfg.get("camera_index", 0))
     if not cap.isOpened():
         await websocket.send_json({"error": "Cannot open webcam"})
         await websocket.close()

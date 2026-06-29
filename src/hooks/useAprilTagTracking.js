@@ -5,7 +5,7 @@ const WS_URL = "ws://localhost:8000/ws";
 const HOLD_MS = 200;
 const LERP_MS = 500;
 
-export function useAprilTagTracking(calibration) {
+export function useAprilTagTracking(calibration, cameraIndex = 0) {
   const [pose, setPose] = useState({ x: 0, y: 0, z: 60 });
   const [connected, setConnected] = useState(false);
   const [detected, setDetected] = useState(false);
@@ -15,12 +15,18 @@ export function useAprilTagTracking(calibration) {
   const lostAtRef = useRef(null);
   const wsRef = useRef(null);
   const calibrationRef = useRef(calibration);
+  const cameraIndexRef = useRef(cameraIndex);
 
-  // Keep calibrationRef in sync without triggering reconnect
+  // Keep refs in sync without triggering reconnect for calibration changes
   useEffect(() => {
     calibrationRef.current = calibration;
   }, [calibration]);
 
+  useEffect(() => {
+    cameraIndexRef.current = cameraIndex;
+  }, [cameraIndex]);
+
+  // Reconnect when cameraIndex changes so the backend opens the right device
   useEffect(() => {
     let ws;
     let reconnectTimer;
@@ -33,7 +39,7 @@ export function useAprilTagTracking(calibration) {
 
       ws.onopen = () => {
         setConnected(true);
-        ws.send(JSON.stringify(calibrationRef.current));
+        ws.send(JSON.stringify({ ...calibrationRef.current, camera_index: cameraIndexRef.current }));
       };
 
       ws.onmessage = (event) => {
@@ -90,12 +96,12 @@ export function useAprilTagTracking(calibration) {
       clearTimeout(reconnectTimer);
       ws?.close();
     };
-  }, []);
+  }, [cameraIndex]);
 
   const updateCalibration = useCallback((newCal) => {
     calibrationRef.current = newCal;
     if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify(newCal));
+      wsRef.current.send(JSON.stringify({ ...newCal, camera_index: cameraIndexRef.current }));
     }
   }, []);
 

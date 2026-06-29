@@ -30,16 +30,11 @@ function PoseCameraController({ pose, scale, depthBase, cameraHeight }) {
 const zoom = (z - 1) * DEPTH_SENSITIVITY; 
 const mappedZ = depthBase + zoom;
 
-    // move camera upward, apply base offset
-  const cameraY = cameraHeight - y * XY_SCALE;
-
-    //set camera height above scene
-    console.log(cameraHeight);
-    // set position directly (no lerp for clear effect while debugging)
     camera.position.set(
-        -x * XY_SCALE, 
-        cameraHeight - y * XY_SCALE, 
-        mappedZ);
+      -x * XY_SCALE,
+      cameraHeight + y * XY_SCALE,
+      mappedZ
+    );
     // camera.lookAt(0, 0, 0);
     // camera.updateProjectionMatrix(); // not required for position changes, only FOV/near/far
     // Keep camera oriented straight ahead
