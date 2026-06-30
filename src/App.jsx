@@ -16,19 +16,18 @@ export default function App() {
   const { pose: rawPose, connected, detected, livePixelWidth, updateCalibration } =
     useAprilTagTracking(toBackendConfig(calibration), cameraIndex);
 
-  const [zeroPose, setZeroPose] = useState({ x: 0, y: 0, z: 60 });
-  const [scale, _setScale] = useState(0.05);
-  const [depthBase, _setDepthBase] = useState(3);
-  const [cameraHeight, _setCameraHeight] = useState(0);
+  // rawPose is already in cm from the backend (eye_x, eye_y, eye_z).
+  // zeroPose lets Recenter adjust lateral drift without touching depth.
+  const [zeroPose, setZeroPose] = useState({ x: 0, y: 0 });
 
-  const pose = {
-    x: (rawPose.x - zeroPose.x) * scale,
-    y: (rawPose.y - zeroPose.y) * scale,
-    z: depthBase + (rawPose.z - zeroPose.z) * -0.02,
+  const eyeCm = {
+    x: rawPose.x - zeroPose.x,
+    y: rawPose.y - zeroPose.y,
+    z: rawPose.z,
   };
 
   function handleRecenter() {
-    setZeroPose(rawPose);
+    setZeroPose({ x: rawPose.x, y: rawPose.y });
   }
 
   function handleCalibrationComplete(newCal) {
@@ -96,10 +95,9 @@ export default function App() {
       </div>
 
       <Scene
-        pose={pose}
-        scale={scale}
-        depthBase={depthBase}
-        cameraHeight={cameraHeight}
+        eyeCm={eyeCm}
+        screenWidthCm={calibration.screen_width_cm}
+        screenHeightCm={calibration.screen_height_cm}
       />
     </div>
   );
