@@ -1,0 +1,176 @@
+# Vision Pipeline Latency Reduction — Plan
+
+**Date:** 2026-07-12
+**Branch:** main
+**Status:** Analysis only (no code changes yet)
+
+## Goal
+
+Reduce end-to-end latency ("glass-to-photon") in the AprilTag head-tracking
+pipeline so the diorama parallax responds tightly to head motion.
+
+## Preference on record
+
+Favor **low latency** over precision when tuning detection (see Step 2). Accept
+some loss of corner precision and max tracking range in exchange for speed.
+
+---
+
+## The pipeline today (glass-to-photon path)
+
+```
+camera sensor → AVFoundation buffer → cap.read() → BGR→gray → CLAHE
+→ AprilTag detect → solvePnP → EMA smooth → json.dumps → WS → React setState → 3D render
+```
+
+Everything from `cap.read()` through `send_json` runs **serially on the single
+asyncio event-loop thread**, and each iteration ends with a hard
+`asyncio.sleep(0.033)`. That structure — not the math — is where most latency
+hides.
+
+---
+
+## Ranked latency sources
+
+### 1. Stale-frame buffering — likely the biggest offender (~30–130ms)
+`backend/main.py:131` calls `cap.read()` synchronously in the loop.
+AVFoundation keeps an internal frame queue; because the loop processes slower
+than the camera produces (sleep + detect > frame period), `read()` returns an
+*old* frame from the back of the queue, not the newest one. We track the past.
+`CAP_PROP_BUFFERSIZE=1` is often ignored on macOS AVFoundation, so the real fix
+is a **dedicated capture thread that continuously grabs and keeps only the
+latest frame**; the detector always pulls the freshest one.
+
+### 2. The `asyncio.sleep(0.033)` cap — up to 33ms + halves throughput
+`backend/main.py:188` hard-caps to ~30fps and adds pure dead time every
+iteration. Should be paced by camera frame availability, not a fixed sleep.
+
+### 3. Synchronous capture + detect block the event loop
+`cap.read()` and `detect_pose()` are blocking CPU calls inside a coroutine.
+While they run, nothing else on the loop moves (config recv, send). Move
+detection to `asyncio.to_thread`/executor so capture, detect, and send pipeline.
+
+### 4. `quad_decimate=1.0` — full-res detection is the slowest setting (~10–30ms)
+`backend/detector.py:9`. `quad_decimate=2.0` typically gives **2–4× faster
+detection** at the cost of some corner precision / max range. For a close-range
+head tracker with large bundle tags, usually a great trade.
+
+### 5. Capture resolution unbounded
+`CAP_PROP_FRAME_WIDTH/HEIGHT` are never set, so cvtColor + CLAHE + detect may
+run on 720p/1080p. Cost scales with pixel count. Capping to 640×480 cuts every
+downstream stage quadratically.
+
+### 6. CLAHE every frame (~1–4ms)
+`backend/detector.py:129` runs full-frame CLAHE unconditionally. Useful in poor
+light, pure cost otherwise — make conditional or drop.
+
+### 7. EMA smoothing lag — perceived latency (~60ms @ 30fps)
+`ALPHA=0.35` (`backend/main.py:125`) is a first-order lag ≈ (1−α)/α ≈ 1.9
+frames. A **One-Euro filter** gives a strictly better jitter/lag trade-off:
+smooths hard when still, barely lags on fast head motion — the standard choice
+for head tracking.
+
+### 8. React setState as the render transport
+`src/hooks/useAprilTagTracking.js:58-78` fires ~8 `setState`s per message → a
+React reconcile per frame. The 3D transform should be driven from a `ref` read
+in a rAF loop, with React state reserved for UI overlays. Opens the door to
+**client-side extrapolation** (predict forward by measured end-to-end latency)
+to visually cancel remaining lag.
+
+### 9. Debug payload serialization
+`tag_corners` ships raw per-tag corner arrays every frame via `json.dumps` on
+the loop thread. Fine for debugging, but gate behind a flag for the hot path.
+
+---
+
+## Proposed plan (ordered by impact ÷ effort)
+
+- **Step 0 — Instrument first.** Add per-stage timers (capture-wait, cvt, clahe,
+  detect, pnp, send) + an end-to-end frame timestamp. Can't tune what we don't
+  measure; lets us prove each change. Do this before touching anything else.
+- **Step 1** — Dedicated capture thread with drop-to-latest + `BUFFERSIZE=1`;
+  remove the `sleep(0.033)`; move `detect_pose` to a thread. (Kills sources
+  1, 2, 3 — the bulk of true latency.)
+- **Step 2** — `quad_decimate=2.0`, cap capture resolution to 640×480, make
+  CLAHE conditional. (Sources 4, 5, 6 — "favor low latency" tuning.)
+- **Step 3** — Replace EMA with One-Euro filter. (Source 7.)
+- **Step 4** — Frontend: ref+rAF render decoupled from React state, optional
+  latency-compensating extrapolation; gate debug corners. (Sources 8, 9.)
+
+Steps 0–1 remove the bulk of *true* latency; Steps 3–4 attack *perceived*
+latency.
+
+## Risk to watch
+
+With "favor low latency" tuning, watch for **tracking dropout at distance**:
+smaller effective resolution + decimation means bundle tags need more pixels to
+stay detected. If it loses lock when leaning back, walk `quad_decimate` /
+resolution back first.
+
+---
+
+## Would another language or a native app help?
+
+Short answer: **not much for the CV math, but potentially yes for the
+transport/render hop — and only *after* the architectural fixes above.**
+
+### Why a language rewrite alone buys little
+
+The heavy compute is already native C/C++:
+
+- `cvtColor`, `CLAHE`, `solvePnP` → OpenCV (C++)
+- AprilTag detection → the AprilRobotics C library (releases the GIL)
+- Camera capture → AVFoundation via OpenCV's C++ backend
+
+Python is only orchestration glue. The dominant latency sources in this plan —
+stale buffering (#1), the sleep cap (#2), serial processing (#3), EMA lag (#7) —
+are **architectural, not language-bound**. Rewriting the pipeline in Rust or
+C++ before fixing the architecture would just reproduce the same latency in a
+faster language. Fix the architecture (Steps 0–1) and Python captures most of
+the achievable win, because the per-frame Python overhead (object creation,
+asyncio) is small next to camera acquisition + detection time.
+
+### Where native genuinely helps
+
+1. **Removing the WS + browser render hop.** Today the path is
+   Python → JSON → WebSocket → browser → React → three.js/WebGL. A single-process
+   native app (capture → detect → render in one address space) removes JSON
+   serialization (#9), the socket, and the browser compositor's vsync latency,
+   and lets us share one frame timestamp end-to-end for real measurement and
+   prediction. This is the strongest structural argument for going native —
+   worth ~1–2 frames.
+
+2. **Direct camera acquisition.** Native AVFoundation
+   (`AVCaptureVideoDataOutputSampleBufferDelegate`) delivers each frame with a
+   presentation timestamp the instant the sensor produces it — no polling, no
+   OpenCV buffer queue. That attacks latency source #1 *at the source* rather
+   than working around it. (The Python capture-thread in Step 1 mitigates the
+   same problem without a rewrite.)
+
+3. **GPU preprocessing (Metal).** cvtColor/CLAHE on GPU — real but marginal;
+   these stages are small.
+
+### If we do go native, which stack
+
+- **Swift + Metal (macOS-native)** — the natural choice here: first-class
+  AVFoundation camera access and lowest-latency present path on a Mac. FFI to
+  the AprilTag C lib for detection. Best camera-latency story.
+- **Rust (wgpu + nokhwa + apriltag FFI)** — single portable binary, strong
+  concurrency; AprilTag ecosystem less mature than Python's bindings.
+- **C++ (OpenCV + AprilTag + OpenGL/Vulkan)** — most direct reuse of the
+  existing native libs, most implementation effort.
+
+Note: **ARKit face tracking is not an option** on this MacBook Air — it needs a
+TrueDepth camera (iPhone/iPad Face ID hardware). The plain RGB FaceTime camera
+can't do metric depth, which is exactly why this project moved to AprilTag.
+
+### Recommendation / sequencing
+
+Do **not** rewrite yet. Architecture before language:
+
+1. Do Step 0 (instrument) and measure the real end-to-end budget.
+2. Do Step 1 and re-measure.
+3. Only if the residual latency is then dominated by the **WS/browser render
+   hop** or by **camera acquisition OpenCV won't let us fix** does a native
+   (Swift/Metal) rewrite become justified — and at that point it's a
+   *frontend/transport* rewrite, not a CV-math rewrite.
