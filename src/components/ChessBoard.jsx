@@ -1,4 +1,6 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import * as THREE from "three";
 
 // Board straddles the screen plane (z = 0): ranks at z > 0 pop OUT toward the
 // viewer, ranks at z < 0 recede behind the glass. With head tracking that makes
@@ -117,6 +119,56 @@ function Piece({ type, color, s }) {
   }
 }
 
+// Bright green beams that flash on instantaneously from each origin straight to
+// the viewer's eye (the camera). Each beam fires in short bursts on its own
+// randomized cadence, so the army looks like it's firing at you.
+function Lasers({ origins, color = "#33ff33" }) {
+  const { camera } = useThree();
+  const lineRef = useRef();
+  const phases = useMemo(() => origins.map(() => Math.random()), [origins]);
+
+  const geo = useMemo(() => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(origins.length * 6), 3));
+    return g;
+  }, [origins]);
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    const pos = geo.attributes.position.array;
+    const CYCLE = 0.9;    // seconds between shots
+    const BURST = 0.07;   // seconds the beam is visible
+    for (let i = 0; i < origins.length; i++) {
+      const on = ((t + phases[i] * CYCLE) % CYCLE) < BURST;
+      const o = origins[i];
+      const j = i * 6;
+      pos[j] = o.x; pos[j + 1] = o.y; pos[j + 2] = o.z;
+      if (on) {
+        // beam reaches to the eye (camera position)
+        pos[j + 3] = camera.position.x;
+        pos[j + 4] = camera.position.y;
+        pos[j + 5] = camera.position.z;
+      } else {
+        // collapse to a zero-length (invisible) segment
+        pos[j + 3] = o.x; pos[j + 4] = o.y; pos[j + 5] = o.z;
+      }
+    }
+    geo.attributes.position.needsUpdate = true;
+  });
+
+  return (
+    <lineSegments ref={lineRef} geometry={geo} frustumCulled={false}>
+      <lineBasicMaterial
+        color={color}
+        transparent
+        opacity={0.9}
+        blending={THREE.AdditiveBlending}
+        depthWrite={false}
+      />
+    </lineSegments>
+  );
+}
+
 export default function ChessBoard({ widthCm = 40, heightCm = 29 }) {
   // Fit the board within ~80% of the window width; keep it square in depth so it
   // spans the same distance in front of and behind the screen.
@@ -157,8 +209,18 @@ export default function ChessBoard({ widthCm = 40, heightCm = 29 }) {
   const boardSpan = 8 * s;
   const zOffset = -boardSpan / 2;   // push the whole board behind the screen (z <= 0)
 
+  // Muzzle points for the near ("opposing") army, in world coords (the board
+  // group below is translated by zOffset, so bake that into z here).
+  const laserOrigins = useMemo(() => {
+    const muzzleY = surfaceY + 0.9 * s;
+    return pieces
+      .filter((p) => p.color === BLACK_PC)
+      .map((p) => new THREE.Vector3(p.x, muzzleY, p.z + zOffset));
+  }, [pieces, s, surfaceY, zOffset]);
+
   return (
-    <group position={[0, 0, zOffset]}>
+    <group>
+      <group position={[0, 0, zOffset]}>
       {/* subtle rim around the board */}
       <mesh position={[0, surfaceY - th, 0]}>
         <boxGeometry args={[boardSpan + 0.5 * s, th, boardSpan + 0.5 * s]} />
@@ -175,6 +237,8 @@ export default function ChessBoard({ widthCm = 40, heightCm = 29 }) {
           <Piece type={p.type} color={p.color} s={s} />
         </group>
       ))}
+      </group>
+      <Lasers origins={laserOrigins} />
     </group>
   );
 }
