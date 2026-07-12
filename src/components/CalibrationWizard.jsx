@@ -13,7 +13,7 @@ const DEFAULTS = {
   tag_to_eye_z_cm: 2,
   fx: 0,
   fy: 0,
-  euro_beta: 0.02,             // One-Euro responsiveness (higher = snappier/less lag)
+  euro_beta: 0.2,              // One-Euro responsiveness (higher = snappier/less lag)
 };
 
 // eslint-disable-next-line react-refresh/only-export-components

@@ -7,7 +7,7 @@ _TWO_PI = 2.0 * math.pi
 #   min_cutoff ↑  → less lag when moving slowly, but more jitter.
 #   beta       ↑  → less lag on fast motion (cutoff rises with speed).
 MIN_CUTOFF = float(os.environ.get("PIPELINE_EURO_MINCUTOFF", "1.0"))
-BETA = float(os.environ.get("PIPELINE_EURO_BETA", "0.02"))
+BETA = float(os.environ.get("PIPELINE_EURO_BETA", "0.2"))
 
 
 class _LowPass:

@@ -104,9 +104,10 @@ the loop thread. Fine for debugging, but gate behind a flag for the hot path.
 - **Step 3** — ✅ *Done.* Replaced the fixed-α EMA with a One-Euro filter
   (`backend/filters.py`), speed-adaptive per-axis smoothing. Outlier gate kept
   (holds through solvePnP flips). Tune via `PIPELINE_EURO_MINCUTOFF` (jitter
-  when slow) and `PIPELINE_EURO_BETA` (lag on fast motion; **raise for a
-  snappier feel** — default 0.02 is smooth-biased). Verified: ~3.3× jitter
-  reduction when still. (Source 7.)
+  when slow) and `PIPELINE_EURO_BETA` (lag on fast motion). Also exposed as a
+  live **"Smoothing β" slider** in the frontend (persisted, pushed over the WS
+  config channel). Default beta = **0.2** (chosen by feel on-device); slider
+  range 0–0.5. Verified: ~3.3× jitter reduction when still. (Source 7.)
 - **Step 4** — Frontend: ref+rAF render decoupled from React state, optional
   latency-compensating extrapolation; gate debug corners. (Sources 8, 9.)
 

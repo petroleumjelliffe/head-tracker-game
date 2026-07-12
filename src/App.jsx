@@ -109,7 +109,7 @@ export default function App() {
           <input
             type="range"
             min={0}
-            max={0.2}
+            max={0.5}
             step={0.005}
             value={calibration.euro_beta}
             onChange={(e) => patchCalibration({ euro_beta: Number(e.target.value) })}
