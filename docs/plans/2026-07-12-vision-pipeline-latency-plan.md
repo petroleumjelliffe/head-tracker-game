@@ -88,8 +88,12 @@ the loop thread. Fine for debugging, but gate behind a flag for the hot path.
 - **Step 0 — Instrument first.** ✅ *Done.* Env-gated `Profiler`
   (`backend/profiling.py`, enable with `PIPELINE_PROFILE=1`) times each stage
   and logs a 30-frame average. See baseline below.
-- **Step 1** — Dedicated capture thread with drop-to-latest + `BUFFERSIZE=1`;
-  remove the `sleep(0.033)`; move `detect_pose` to a thread. (Kills sources
+- **Step 1** — ✅ *Implemented (awaiting on-device measurement).*
+  `backend/camera.py` `FrameGrabber` runs `cap.read()` on a background thread
+  and serves only the freshest frame (drop-to-latest) + `BUFFERSIZE=1`; the
+  `sleep(0.033)` is gone and the loop is paced by frame availability;
+  `detect_pose` runs via `asyncio.to_thread`. The `capture` profiler stage is
+  replaced by `wait` (time blocked waiting for a fresh frame). (Kills sources
   1, 2, 3 — the bulk of true latency.)
 - **Step 2** — `quad_decimate=2.0`, cap capture resolution to 640×480, make
   CLAHE conditional. (Sources 4, 5, 6 — "favor low latency" tuning.)

@@ -6,6 +6,7 @@ import cv2
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from bundle import TAG_SIZE_M
+from camera import FrameGrabber
 from detector import CameraConfig, detect_pose, apply_calibration_offsets
 from profiling import Profiler
 
@@ -61,19 +62,19 @@ async def websocket_endpoint(websocket: WebSocket):
         return  # client closed before sending config (React StrictMode double-effect in dev)
     cfg = json.loads(raw)
 
-    cap = cv2.VideoCapture(cfg.get("camera_index", 0))
-    if not cap.isOpened():
+    grabber = FrameGrabber(cfg.get("camera_index", 0)).start()
+    if not grabber.isOpened():
         await websocket.send_json({"error": "Cannot open webcam"})
         await websocket.close()
         return
 
-    # cap.get() returns 0 on macOS before frames are read.  Try a few probe reads.
+    # cap.get() returns 0 on macOS before frames are read.  Grab one real frame
+    # off the capture thread to learn the true dimensions.
     actual_w, actual_h = 640, 480
-    for _ in range(10):
-        _ok, _probe = cap.read()
-        if _ok and _probe is not None and _probe.size > 0:
-            actual_h, actual_w = _probe.shape[:2]
-            break
+    last_fid = 0
+    _probe, last_fid = await asyncio.to_thread(grabber.get_latest, 0, 2.0)
+    if _probe is not None and _probe.size > 0:
+        actual_h, actual_w = _probe.shape[:2]
     print(f"[camera] probe frame size: {actual_w}x{actual_h}")
 
     live = {
@@ -132,11 +133,16 @@ async def websocket_endpoint(websocket: WebSocket):
 
     try:
         while True:
-            with profiler.stage("capture"):
-                ret, frame = cap.read()
-            if not ret:
-                await asyncio.sleep(0.033)
-                continue
+            # Block (off the event loop) until a frame newer than the last one
+            # we processed is ready.  The grabber drops any intermediate frames,
+            # so this always returns the freshest frame and paces the loop to the
+            # camera's real frame rate — no fixed sleep, no stale-buffer lag.
+            with profiler.stage("wait"):
+                frame, last_fid = await asyncio.to_thread(
+                    grabber.get_latest, last_fid
+                )
+            if frame is None:
+                break  # camera stopped or timed out
 
             # Self-correct if probe frame gave wrong dimensions (common on macOS).
             fh, fw = frame.shape[:2]
@@ -150,7 +156,9 @@ async def websocket_endpoint(websocket: WebSocket):
                 )
                 print(f"[camera] corrected frame size to {fw}x{fh}")
 
-            pose = detect_pose(frame, live["config"], profiler)
+            # Detection is CPU-heavy; run it in a thread so capture and the
+            # event loop keep moving while it works.
+            pose = await asyncio.to_thread(detect_pose, frame, live["config"], profiler)
 
             if pose.detected:
                 eye = apply_calibration_offsets(
@@ -192,10 +200,9 @@ async def websocket_endpoint(websocket: WebSocket):
             with profiler.stage("send"):
                 await websocket.send_json(payload)
             profiler.mark_frame()
-            await asyncio.sleep(0.033)
 
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
         recv_task.cancel()
-        cap.release()
+        grabber.release()
