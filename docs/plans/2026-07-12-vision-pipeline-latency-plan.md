@@ -201,9 +201,15 @@ Takeaways:
 
 ### Remaining levers (now that compute is nearly free)
 
-1. **Faster camera FPS** — the only remaining latency lever. Request 60 fps via
-   `CAP_PROP_FPS`; if the webcam supports it at 640×480, `wait` ~30 → ~16ms and
-   the rate approaches ~60 fps. Highest-impact next change.
+1. **Faster camera FPS** — the only remaining latency lever, but **not a free
+   code change** (probed 2026-07-12):
+   - The **built-in MacBook camera is hard-locked at 30 fps** — requesting 60 fps
+     (even 640×480 + MJPG) measured exactly 30.0 fps. We're already at its ceiling.
+   - OpenCV's **AVFoundation backend ignores FOURCC** (`fourcc` reads back as -1),
+     so MJPG can't be forced. Since most 60 fps USB webcams only expose 60 fps in
+     MJPG, an external cam may still get stuck at 30 fps through OpenCV on macOS.
+   - Reliable 60 fps therefore likely requires **capturing via AVFoundation
+     directly (Swift)** for real format/fps control — see the native-app section.
 2. **Buy back precision for free** — detect can grow to ~30ms before it costs
    frame rate, so raise resolution (e.g. 960×540) or lower `quad_decimate`
    toward 1.0 to recover corner precision / range at zero latency cost (via the
