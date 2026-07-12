@@ -121,8 +121,8 @@ export default function ChessBoard({ widthCm = 40, heightCm = 29 }) {
   // Fit the board within ~80% of the window width; keep it square in depth so it
   // spans the same distance in front of and behind the screen.
   const s = Math.min(widthCm * 0.8, 44) / 8;
-  const th = 0.14 * s;                              // square tile thickness
-  const surfaceY = -Math.min(heightCm * 0.22, 7);  // sit a touch below center
+  const th = 0.14 * s;                 // square tile thickness
+  const surfaceY = -heightCm / 2;      // board top aligned with the box floor
 
   const squares = useMemo(() => {
     const out = [];
