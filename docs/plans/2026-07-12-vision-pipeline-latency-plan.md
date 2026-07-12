@@ -88,7 +88,7 @@ the loop thread. Fine for debugging, but gate behind a flag for the hot path.
 - **Step 0 — Instrument first.** ✅ *Done.* Env-gated `Profiler`
   (`backend/profiling.py`, enable with `PIPELINE_PROFILE=1`) times each stage
   and logs a 30-frame average. See baseline below.
-- **Step 1** — ✅ *Implemented (awaiting on-device measurement).*
+- **Step 1** — ✅ *Done & measured (see results below).*
   `backend/camera.py` `FrameGrabber` runs `cap.read()` on a background thread
   and serves only the freshest frame (drop-to-latest) + `BUFFERSIZE=1`; the
   `sleep(0.033)` is gone and the loop is paced by frame availability;
@@ -142,6 +142,36 @@ Projected after Steps 1–2: drop the sleep, cap resolution + `quad_decimate=2.0
 (detect ~35→~12ms, capture ~28→~10ms), capture thread serving fresh frames →
 `work` ~25ms, interval bounded by the ~30 fps camera (~33ms) with **fresh**
 frames. Roughly 3× the frame rate and elimination of the 66–100ms staleness.
+
+## Step 1 results (2026-07-12, MacBook Air)
+
+```
+wait=0.1  cvt=0.1  clahe=1.0  detect=47.3  pnp=0.1  send=0.1
+work=48.6  interval=50.4  (~20 fps)
+```
+
+| Metric   | Baseline | Step 1 | Change                                     |
+|----------|----------|--------|--------------------------------------------|
+| capture  | 28.0     | —      | Moved off critical path (background thread) |
+| wait     | —        | 0.1    | Fresh frame always ready → no idle wait     |
+| detect   | 34.3     | 47.3   | ↑ due to capture/detect CPU contention      |
+| interval | 101      | 50     | **~2× faster (≈10 → ≈20 fps)**              |
+
+Takeaways:
+
+- **`wait ≈ 0.1ms`** confirms drop-to-latest is working: detection (47ms) is
+  slower than the ~33ms camera period, so a fresh frame is always waiting and
+  stale frames are dropped. The 66–100ms hidden staleness is **eliminated** —
+  end-to-end latency improved more than the 2× throughput number alone shows.
+- **`capture` left the budget** — the 28ms read + 33ms sleep (~61ms/frame) are
+  gone from the critical path.
+- **`detect` rose 34→47ms** because capture-decode now runs *concurrently* with
+  detection (they were serial before), contending for CPU on a fanless Air.
+  Step 2's resolution cap should reduce decode cost and ease this contention, so
+  it should help detect twice over.
+- **Now cleanly detection-bound** (`interval ≈ detect`). Step 2 (`quad_decimate`
+  + resolution cap) is the direct next lever; target is the ~30 fps camera
+  ceiling with low, fresh-frame latency.
 
 ## Risk to watch
 
