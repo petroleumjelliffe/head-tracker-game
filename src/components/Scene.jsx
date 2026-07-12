@@ -36,7 +36,7 @@ function DioramaCameraController({ eyeCm, viewportWidthCm, viewportHeightCm }) {
   return null;
 }
 
-function physicalViewport(screenWidthCm, screenHeightCm) {
+export function physicalViewport(screenWidthCm, screenHeightCm) {
   // Scale full-screen physical size by the fraction of the screen the window occupies.
   const sx = window.innerWidth / window.screen.width;
   const sy = window.innerHeight / window.screen.height;
@@ -67,7 +67,18 @@ export default function Scene({ eyeCm, screenWidthCm = 52, screenHeightCm = 29 }
         viewportHeightCm={vp.heightCm}
       />
       <ambientLight intensity={0.4} />
+      <directionalLight position={[20, 30, 40]} intensity={0.8} />
       <DioramaBox widthCm={vp.widthCm} heightCm={vp.heightCm} />
+      {/* Two aligned spheres 6" in front of and behind the screen plane.
+          They occlude each other when viewed head-on but separate with lateral motion. */}
+      <mesh position={[0, 0, 6 * 2.54]}>
+        <sphereGeometry args={[4, 32, 32]} />
+        <meshStandardMaterial color="#ff6b35" />
+      </mesh>
+      <mesh position={[0, 0, -6 * 2.54]}>
+        <sphereGeometry args={[4, 32, 32]} />
+        <meshStandardMaterial color="#4488ff" />
+      </mesh>
     </Canvas>
   );
 }

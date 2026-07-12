@@ -5,15 +5,19 @@ import CalibrationWizard, {
   toBackendConfig,
 } from "./components/CalibrationWizard";
 import CameraSelector from "./components/CameraSelector";
+import DebugOverlay from "./components/DebugOverlay";
 import { useAprilTagTracking } from "./hooks/useAprilTagTracking";
 
 export default function App() {
   const [calibration, setCalibration] = useState(loadCalibration);
   const [showCalibration, setShowCalibration] = useState(false);
-  const [cameraIndex, setCameraIndex] = useState(0);
+  const [cameraIndex, setCameraIndex] = useState(
+    () => Number(localStorage.getItem("camera_index") ?? 0)
+  );
   const [showCameraSelector, setShowCameraSelector] = useState(false);
+  const [showDebug, setShowDebug] = useState(false);
 
-  const { pose: rawPose, connected, detected, livePixelWidth, updateCalibration } =
+  const { pose: rawPose, connected, detected, livePixelWidth, tagRotation, tagsUsed, tagCorners, imageSize, cameraFx, updateCalibration } =
     useAprilTagTracking(toBackendConfig(calibration), cameraIndex);
 
   // rawPose is already in cm from the backend (eye_x, eye_y, eye_z).
@@ -49,6 +53,7 @@ export default function App() {
       {showCalibration && (
         <CalibrationWizard
           onComplete={handleCalibrationComplete}
+          onPreview={(newCal) => updateCalibration(toBackendConfig(newCal))}
           wsConnected={connected}
           liveDistance={detected ? rawPose.z : null}
           livePixelWidth={livePixelWidth}
@@ -58,7 +63,7 @@ export default function App() {
       {showCameraSelector && (
         <CameraSelector
           currentIndex={cameraIndex}
-          onSelect={(idx) => { setCameraIndex(idx); setShowCameraSelector(false); }}
+          onSelect={(idx) => { setCameraIndex(idx); localStorage.setItem("camera_index", idx); setShowCameraSelector(false); }}
           onClose={() => setShowCameraSelector(false)}
         />
       )}
@@ -83,6 +88,9 @@ export default function App() {
         <button onClick={() => setShowCameraSelector(true)} style={btnStyle}>
           Camera {cameraIndex}
         </button>
+        <button onClick={() => setShowDebug((v) => !v)} style={btnStyle}>
+          {showDebug ? "Hide Debug" : "Show Debug"}
+        </button>
         <span
           style={{
             fontSize: "0.75rem",
@@ -90,7 +98,11 @@ export default function App() {
             color: connected ? (detected ? "#6f6" : "#fa0") : "#f87",
           }}
         >
-          {connected ? (detected ? "● Tracking" : "● Connected") : "○ Disconnected"}
+          {connected
+            ? detected
+              ? `● ${tagsUsed > 1 ? `${tagsUsed} tags` : "1 tag"}`
+              : "● Connected"
+            : "○ Disconnected"}
         </span>
       </div>
 
@@ -99,6 +111,18 @@ export default function App() {
         screenWidthCm={calibration.screen_width_cm}
         screenHeightCm={calibration.screen_height_cm}
       />
+
+      {showDebug && (
+        <DebugOverlay
+          eyeCm={eyeCm}
+          screenWidthCm={calibration.screen_width_cm}
+          screenHeightCm={calibration.screen_height_cm}
+          tagRotation={tagRotation}
+          tagCorners={tagCorners}
+          imageSize={imageSize}
+          calibratedFx={cameraFx}
+        />
+      )}
     </div>
   );
 }

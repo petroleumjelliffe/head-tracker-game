@@ -2,14 +2,19 @@ import { useEffect, useState, useRef, useCallback } from "react";
 
 const WS_URL = "ws://localhost:8000/ws";
 
-const HOLD_MS = 200;
-const LERP_MS = 500;
+const HOLD_MS = 1500;
+const LERP_MS = 1000;
 
 export function useAprilTagTracking(calibration, cameraIndex = 0) {
   const [pose, setPose] = useState({ x: 0, y: 0, z: 60 });
   const [connected, setConnected] = useState(false);
   const [detected, setDetected] = useState(false);
   const [livePixelWidth, setLivePixelWidth] = useState(null);
+  const [tagRotation, setTagRotation] = useState({ pitch: 0, yaw: 0, roll: 0 });
+  const [tagsUsed, setTagsUsed] = useState(0);
+  const [tagCorners, setTagCorners] = useState([]);
+  const [imageSize, setImageSize] = useState({ width: 640, height: 480 });
+  const [cameraFx, setCameraFx] = useState(null);
 
   const lastPoseRef = useRef({ x: 0, y: 0, z: 60 });
   const lostAtRef = useRef(null);
@@ -53,7 +58,16 @@ export function useAprilTagTracking(calibration, cameraIndex = 0) {
         if (data.detected) {
           lostAtRef.current = null;
           setDetected(true);
-          if (data.pixel_width != null) setLivePixelWidth(data.pixel_width);
+          if (data.pixel_width  != null) setLivePixelWidth(data.pixel_width);
+          if (data.tags_used   != null) setTagsUsed(data.tags_used);
+          if (data.tag_corners != null) setTagCorners(data.tag_corners);
+          if (data.image_width != null) setImageSize({ width: data.image_width, height: data.image_height });
+          if (data.camera_fx   != null) setCameraFx(data.camera_fx);
+          setTagRotation({
+            pitch: data.tag_pitch_deg ?? 0,
+            yaw: data.tag_yaw_deg ?? 0,
+            roll: data.tag_roll_deg ?? 0,
+          });
 
           const newPose = {
             x: data.eye_x,
@@ -65,6 +79,7 @@ export function useAprilTagTracking(calibration, cameraIndex = 0) {
         } else {
           if (!lostAtRef.current) lostAtRef.current = Date.now();
           setDetected(false);
+          setTagCorners([]);
 
           const elapsed = Date.now() - lostAtRef.current;
 
@@ -105,5 +120,5 @@ export function useAprilTagTracking(calibration, cameraIndex = 0) {
     }
   }, []);
 
-  return { pose, connected, detected, livePixelWidth, updateCalibration };
+  return { pose, connected, detected, livePixelWidth, tagRotation, tagsUsed, tagCorners, imageSize, cameraFx, updateCalibration };
 }

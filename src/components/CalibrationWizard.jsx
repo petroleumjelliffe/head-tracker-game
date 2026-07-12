@@ -4,7 +4,7 @@ const STORAGE_KEY = "apriltag_calibration";
 
 // iMac 24" M1 display: 4480×2520 at 218 PPI → 52.2cm × 29.4cm physical
 const DEFAULTS = {
-  tag_size_mm: 76,             // 3.0" printed tag (see generate_apriltag.py)
+  tag_size_mm: 34,             // 34 mm per tag in the 4-tag bundle label (measured)
   screen_width_cm: 52,         // iMac 24" M1 physical display width
   screen_height_cm: 29,        // iMac 24" M1 physical display height
   camera_to_screen_y_cm: 20,
@@ -93,6 +93,7 @@ function Field({ label, hint, value, onChange, unit }) {
 
 export default function CalibrationWizard({
   onComplete,
+  onPreview,
   wsConnected,
   liveDistance,
   livePixelWidth,
@@ -126,7 +127,9 @@ export default function CalibrationWizard({
 
   function handleStep2Complete() {
     const fx = captures.length > 0 ? computeFx() : 0;
-    if (fx > 100) setCal((c) => ({ ...c, fx, fy: fx }));
+    const updatedCal = fx > 100 ? { ...cal, fx, fy: fx } : cal;
+    if (fx > 100) setCal(updatedCal);
+    onPreview?.(updatedCal);   // push calibrated fx to backend so Step 3 shows real distance
     setStep(3);
   }
 

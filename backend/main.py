@@ -1,9 +1,11 @@
 import asyncio
 import json
+import math
 import subprocess
 import cv2
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from bundle import TAG_SIZE_M
 from detector import CameraConfig, detect_pose, apply_calibration_offsets
 
 app = FastAPI()
@@ -58,11 +60,26 @@ async def websocket_endpoint(websocket: WebSocket):
         return  # client closed before sending config (React StrictMode double-effect in dev)
     cfg = json.loads(raw)
 
+    cap = cv2.VideoCapture(cfg.get("camera_index", 0))
+    if not cap.isOpened():
+        await websocket.send_json({"error": "Cannot open webcam"})
+        await websocket.close()
+        return
+
+    # cap.get() returns 0 on macOS before frames are read.  Try a few probe reads.
+    actual_w, actual_h = 640, 480
+    for _ in range(10):
+        _ok, _probe = cap.read()
+        if _ok and _probe is not None and _probe.size > 0:
+            actual_h, actual_w = _probe.shape[:2]
+            break
+    print(f"[camera] probe frame size: {actual_w}x{actual_h}")
+
     live = {
         "config": CameraConfig(
-            image_width=cfg.get("image_width", 640),
-            image_height=cfg.get("image_height", 480),
-            tag_size_m=cfg.get("tag_size_m", 0.089),
+            image_width=actual_w,
+            image_height=actual_h,
+            tag_size_m=cfg.get("tag_size_m", TAG_SIZE_M),
             fx=cfg.get("fx", 0.0),
             fy=cfg.get("fy", 0.0),
             cx=cfg.get("cx", 0.0),
@@ -76,21 +93,15 @@ async def websocket_endpoint(websocket: WebSocket):
         },
     }
 
-    cap = cv2.VideoCapture(cfg.get("camera_index", 0))
-    if not cap.isOpened():
-        await websocket.send_json({"error": "Cannot open webcam"})
-        await websocket.close()
-        return
-
     async def receive_config_updates():
         try:
             while True:
                 text = await websocket.receive_text()
                 upd = json.loads(text)
                 live["config"] = CameraConfig(
-                    image_width=upd.get("image_width", 640),
-                    image_height=upd.get("image_height", 480),
-                    tag_size_m=upd.get("tag_size_m", 0.089),
+                    image_width=actual_w,
+                    image_height=actual_h,
+                    tag_size_m=upd.get("tag_size_m", TAG_SIZE_M),
                     fx=upd.get("fx", 0.0),
                     fy=upd.get("fy", 0.0),
                     cx=upd.get("cx", 0.0),
@@ -107,6 +118,14 @@ async def websocket_endpoint(websocket: WebSocket):
 
     recv_task = asyncio.create_task(receive_config_updates())
 
+    # Exponential moving average filter for eye position.
+    # ALPHA: weight given to the new frame (0 = frozen, 1 = no smoothing).
+    # OUTLIER_Z_CM: if z jumps by more than this in one frame, treat it as a
+    # bad detection (solvePnP flip) and weight the new value at 5% instead.
+    ALPHA         = 0.35
+    OUTLIER_Z_CM  = 20.0
+    smoothed: dict | None = None
+
     try:
         while True:
             ret, frame = cap.read()
@@ -114,21 +133,55 @@ async def websocket_endpoint(websocket: WebSocket):
                 await asyncio.sleep(0.033)
                 continue
 
+            # Self-correct if probe frame gave wrong dimensions (common on macOS).
+            fh, fw = frame.shape[:2]
+            cfg = live["config"]
+            if fw != cfg.image_width or fh != cfg.image_height:
+                actual_w, actual_h = fw, fh
+                live["config"] = CameraConfig(
+                    image_width=fw, image_height=fh,
+                    tag_size_m=cfg.tag_size_m,
+                    fx=cfg.fx, fy=cfg.fy,
+                )
+                print(f"[camera] corrected frame size to {fw}x{fh}")
+
             pose = detect_pose(frame, live["config"])
 
             if pose.detected:
                 eye = apply_calibration_offsets(
                     tx=pose.tx, ty=pose.ty, tz=pose.tz,
+                    rx=pose.rx, ry=pose.ry, rz=pose.rz,
                     **live["offsets"],
                 )
+
+                if smoothed is None:
+                    smoothed = eye.copy()
+                else:
+                    dz    = abs(eye["eye_z"] - smoothed["eye_z"])
+                    alpha = ALPHA if dz < OUTLIER_Z_CM else ALPHA * 0.05
+                    smoothed = {
+                        "eye_x": alpha * eye["eye_x"] + (1 - alpha) * smoothed["eye_x"],
+                        "eye_y": alpha * eye["eye_y"] + (1 - alpha) * smoothed["eye_y"],
+                        "eye_z": alpha * eye["eye_z"] + (1 - alpha) * smoothed["eye_z"],
+                    }
+
                 payload = {
-                    "eye_x": eye["eye_x"],
-                    "eye_y": eye["eye_y"],
-                    "eye_z": eye["eye_z"],
+                    "eye_x": smoothed["eye_x"],
+                    "eye_y": smoothed["eye_y"],
+                    "eye_z": smoothed["eye_z"],
                     "detected": True,
                     "pixel_width": pose.pixel_width_px,
+                    "tag_pitch_deg": math.degrees(pose.rx),
+                    "tag_yaw_deg":   math.degrees(pose.ry),
+                    "tag_roll_deg":  math.degrees(pose.rz),
+                    "tags_used":     pose.tags_used,
+                    "tag_corners":   pose.detected_tags,
+                    "image_width":   live["config"].image_width,
+                    "image_height":  live["config"].image_height,
+                    "camera_fx":     live["config"].fx,
                 }
             else:
+                smoothed = None   # reset on loss of detection so we don't drift back in
                 payload = {"detected": False}
 
             await websocket.send_json(payload)
