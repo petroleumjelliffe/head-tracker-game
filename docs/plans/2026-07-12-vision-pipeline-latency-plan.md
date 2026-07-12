@@ -85,9 +85,9 @@ the loop thread. Fine for debugging, but gate behind a flag for the hot path.
 
 ## Proposed plan (ordered by impact ÷ effort)
 
-- **Step 0 — Instrument first.** Add per-stage timers (capture-wait, cvt, clahe,
-  detect, pnp, send) + an end-to-end frame timestamp. Can't tune what we don't
-  measure; lets us prove each change. Do this before touching anything else.
+- **Step 0 — Instrument first.** ✅ *Done.* Env-gated `Profiler`
+  (`backend/profiling.py`, enable with `PIPELINE_PROFILE=1`) times each stage
+  and logs a 30-frame average. See baseline below.
 - **Step 1** — Dedicated capture thread with drop-to-latest + `BUFFERSIZE=1`;
   remove the `sleep(0.033)`; move `detect_pose` to a thread. (Kills sources
   1, 2, 3 — the bulk of true latency.)
@@ -99,6 +99,45 @@ the loop thread. Fine for debugging, but gate behind a flag for the hot path.
 
 Steps 0–1 remove the bulk of *true* latency; Steps 3–4 attack *perceived*
 latency.
+
+---
+
+## Baseline measurements (2026-07-12, MacBook Air)
+
+Representative 30-frame averages from `PIPELINE_PROFILE=1`, tag in view:
+
+```
+capture=28.0  cvt=0.2  clahe=1.0  detect=34.3  pnp=0.1  send=0.1
+work=63.6  interval=101.1  (~10 fps)
+```
+
+| Stage      | ms   | Interpretation                                              |
+|------------|------|-------------------------------------------------------------|
+| `detect`   | ~35  | Dominant CPU cost. Full-res, `quad_decimate=1.0`. → Step 2. |
+| `capture`  | ~28  | High-res blocking `cap.read()`. → resolution cap + Step 1.  |
+| `clahe`    | ~1   | Cheap; low priority.                                        |
+| `cvt`      | ~0.2 | Negligible.                                                 |
+| `pnp`      | ~0.1 | Negligible.                                                 |
+| `send`     | ~0.1 | Negligible.                                                 |
+| **work**   | ~64  | Total CPU per frame.                                        |
+| **interval** | ~101 | ~10 fps. `interval − work ≈ 37ms` = `sleep(0.033)` + idle. |
+
+Key takeaways:
+
+1. **`detect` (~35ms) and `capture` (~28ms) are the whole budget.** cvt/clahe/
+   pnp/send are noise — don't optimize them.
+2. **~37ms/frame is pure dead time** from `asyncio.sleep(0.033)`. Deleting it
+   alone lifts ~10 → ~15 fps (source #2).
+3. **Hidden staleness (not in these numbers):** the loop runs at ~10 fps while
+   the camera produces ~30 fps, so the driver buffers 2–3 frames. The detected
+   frame is **~66–100ms old before processing starts**, on top of the 100ms
+   interval. This is the invisible latency the capture-thread fix (source #1)
+   targets, and why true glass-to-photon is likely 150–200ms+.
+
+Projected after Steps 1–2: drop the sleep, cap resolution + `quad_decimate=2.0`
+(detect ~35→~12ms, capture ~28→~10ms), capture thread serving fresh frames →
+`work` ~25ms, interval bounded by the ~30 fps camera (~33ms) with **fresh**
+frames. Roughly 3× the frame rate and elimination of the 66–100ms staleness.
 
 ## Risk to watch
 

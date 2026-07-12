@@ -7,6 +7,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from bundle import TAG_SIZE_M
 from detector import CameraConfig, detect_pose, apply_calibration_offsets
+from profiling import Profiler
 
 app = FastAPI()
 
@@ -126,9 +127,13 @@ async def websocket_endpoint(websocket: WebSocket):
     OUTLIER_Z_CM  = 20.0
     smoothed: dict | None = None
 
+    # Per-stage latency instrumentation (no-op unless PIPELINE_PROFILE is set).
+    profiler = Profiler()
+
     try:
         while True:
-            ret, frame = cap.read()
+            with profiler.stage("capture"):
+                ret, frame = cap.read()
             if not ret:
                 await asyncio.sleep(0.033)
                 continue
@@ -145,7 +150,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 )
                 print(f"[camera] corrected frame size to {fw}x{fh}")
 
-            pose = detect_pose(frame, live["config"])
+            pose = detect_pose(frame, live["config"], profiler)
 
             if pose.detected:
                 eye = apply_calibration_offsets(
@@ -184,7 +189,9 @@ async def websocket_endpoint(websocket: WebSocket):
                 smoothed = None   # reset on loss of detection so we don't drift back in
                 payload = {"detected": False}
 
-            await websocket.send_json(payload)
+            with profiler.stage("send"):
+                await websocket.send_json(payload)
+            profiler.mark_frame()
             await asyncio.sleep(0.033)
 
     except (WebSocketDisconnect, RuntimeError):

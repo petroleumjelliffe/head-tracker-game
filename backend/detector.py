@@ -5,6 +5,7 @@ import cv2
 from pupil_apriltags import Detector
 
 from bundle import BUNDLE_TAG_IDS, bundle_obj_pts, tag_obj_pts, TAG_SIZE_M, CORNER_REORDER
+from profiling import NULL_PROFILER
 
 _detector = Detector(families="tag36h11", quad_decimate=1.0, nthreads=2)
 _clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
@@ -111,7 +112,7 @@ def _pixel_width(corners: np.ndarray) -> float:
     return float((top + bot) / 2)
 
 
-def detect_pose(frame: np.ndarray, config: CameraConfig) -> Pose:
+def detect_pose(frame: np.ndarray, config: CameraConfig, prof=NULL_PROFILER) -> Pose:
     """
     Detect the head-tracker label in a frame and return its pose.
 
@@ -124,10 +125,16 @@ def detect_pose(frame: np.ndarray, config: CameraConfig) -> Pose:
     4. If only 1 bundle tag is visible, fall back to single-tag IPPE_SQUARE.
     5. If no bundle tags are visible but another tag is detected, use the
        largest one as a single-tag fallback (keeps working with the old label).
+
+    Pass a profiling.Profiler as ``prof`` to record per-stage timings; defaults
+    to a no-op profiler.
     """
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    gray = _clahe.apply(gray)
-    detections = _detector.detect(gray)
+    with prof.stage("cvt"):
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    with prof.stage("clahe"):
+        gray = _clahe.apply(gray)
+    with prof.stage("detect"):
+        detections = _detector.detect(gray)
     if not detections:
         return Pose(detected=False)
 
@@ -151,10 +158,11 @@ def detect_pose(frame: np.ndarray, config: CameraConfig) -> Pose:
                              for d in bundle_hits])                    # (4N × 2)
 
         # SQPNP: robust general solver for N ≥ 4 points, no ambiguity issue
-        success, rvec, tvec = cv2.solvePnP(
-            obj_pts, img_pts, K, dist,
-            flags=cv2.SOLVEPNP_SQPNP,
-        )
+        with prof.stage("pnp"):
+            success, rvec, tvec = cv2.solvePnP(
+                obj_pts, img_pts, K, dist,
+                flags=cv2.SOLVEPNP_SQPNP,
+            )
         if not success:
             return Pose(detected=False)
 
@@ -199,10 +207,11 @@ def detect_pose(frame: np.ndarray, config: CameraConfig) -> Pose:
 
     # SQPNP avoids the near-oblique flip ambiguity that IPPE_SQUARE suffers from
     # when only one tag is visible at an angle.
-    success, rvec, tvec = cv2.solvePnP(
-        obj_pts, img_pts, K, dist,
-        flags=cv2.SOLVEPNP_SQPNP,
-    )
+    with prof.stage("pnp"):
+        success, rvec, tvec = cv2.solvePnP(
+            obj_pts, img_pts, K, dist,
+            flags=cv2.SOLVEPNP_SQPNP,
+        )
 
     if not success:
         return Pose(detected=False)
