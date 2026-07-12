@@ -1,5 +1,13 @@
+import os
 import threading
 import cv2
+
+# Requested capture resolution. Smaller frames make cvtColor/CLAHE/detect
+# cheaper AND reduce the decode work that competes with detection for CPU.
+# The camera may not honour the exact size; the main loop self-corrects to the
+# real frame dimensions. Tune via env without editing code.
+CAM_WIDTH = int(os.environ.get("PIPELINE_CAM_WIDTH", "640"))
+CAM_HEIGHT = int(os.environ.get("PIPELINE_CAM_HEIGHT", "480"))
 
 
 class FrameGrabber:
@@ -23,6 +31,8 @@ class FrameGrabber:
             # freshness regardless.
             try:
                 self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAM_WIDTH)
+                self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAM_HEIGHT)
             except Exception:
                 pass
 

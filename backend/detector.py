@@ -1,4 +1,5 @@
 import math
+import os
 from dataclasses import dataclass, field
 import numpy as np
 import cv2
@@ -7,7 +8,17 @@ from pupil_apriltags import Detector
 from bundle import BUNDLE_TAG_IDS, bundle_obj_pts, tag_obj_pts, TAG_SIZE_M, CORNER_REORDER
 from profiling import NULL_PROFILER
 
-_detector = Detector(families="tag36h11", quad_decimate=1.0, nthreads=2)
+# quad_decimate downsamples the image for the quad-detection step. 2.0 is
+# ~2-4x faster than 1.0 at the cost of some corner precision and max detection
+# range — the "favor low latency" trade. Tune via env without editing code.
+_QUAD_DECIMATE = float(os.environ.get("PIPELINE_QUAD_DECIMATE", "2.0"))
+
+# CLAHE improves contrast (detection robustness in poor light) for ~1ms. On by
+# default so lowering resolution/decimation doesn't compound into dropouts;
+# set PIPELINE_CLAHE=0 to reclaim the millisecond in good light.
+_CLAHE_ENABLED = os.environ.get("PIPELINE_CLAHE", "1").lower() not in ("", "0", "false")
+
+_detector = Detector(families="tag36h11", quad_decimate=_QUAD_DECIMATE, nthreads=2)
 _clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
 
 
@@ -131,8 +142,9 @@ def detect_pose(frame: np.ndarray, config: CameraConfig, prof=NULL_PROFILER) -> 
     """
     with prof.stage("cvt"):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    with prof.stage("clahe"):
-        gray = _clahe.apply(gray)
+    if _CLAHE_ENABLED:
+        with prof.stage("clahe"):
+            gray = _clahe.apply(gray)
     with prof.stage("detect"):
         detections = _detector.detect(gray)
     if not detections:

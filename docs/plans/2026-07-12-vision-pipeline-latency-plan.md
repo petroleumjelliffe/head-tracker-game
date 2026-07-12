@@ -95,8 +95,12 @@ the loop thread. Fine for debugging, but gate behind a flag for the hot path.
   `detect_pose` runs via `asyncio.to_thread`. The `capture` profiler stage is
   replaced by `wait` (time blocked waiting for a fresh frame). (Kills sources
   1, 2, 3 — the bulk of true latency.)
-- **Step 2** — `quad_decimate=2.0`, cap capture resolution to 640×480, make
-  CLAHE conditional. (Sources 4, 5, 6 — "favor low latency" tuning.)
+- **Step 2** — ✅ *Done & measured (see results below).* `quad_decimate=2.0`,
+  capture capped to 640×480, CLAHE conditional. All three tunable via env
+  (`PIPELINE_QUAD_DECIMATE`, `PIPELINE_CAM_WIDTH`/`HEIGHT`, `PIPELINE_CLAHE`).
+  (Sources 4, 5, 6 — "favor low latency" tuning.) **Note:** capping resolution
+  invalidates a previously calibrated `fx` (it's pixel-based); recalibrate at
+  the new resolution or clear the stored value to use the 70° FOV estimate.
 - **Step 3** — Replace EMA with One-Euro filter. (Source 7.)
 - **Step 4** — Frontend: ref+rAF render decoupled from React state, optional
   latency-compensating extrapolation; gate debug corners. (Sources 8, 9.)
@@ -172,6 +176,38 @@ Takeaways:
 - **Now cleanly detection-bound** (`interval ≈ detect`). Step 2 (`quad_decimate`
   + resolution cap) is the direct next lever; target is the ~30 fps camera
   ceiling with low, fresh-frame latency.
+
+## Step 2 results (2026-07-12, MacBook Air)
+
+```
+wait=30.2  cvt=0.0  clahe=0.2  detect=2.3  pnp=0.1  send=0.1
+work=33.0  interval=34.4  (~29 fps)
+```
+
+| Metric   | Step 1 | Step 2 | Change                                          |
+|----------|--------|--------|-------------------------------------------------|
+| detect   | 47.3   | ~3     | **~15× faster** (quad_decimate 2.0 + 640×480)   |
+| wait     | 0.1    | ~30    | Now blocking on the camera, not compute         |
+| interval | 50     | 34.5   | **~29 fps — the camera's frame-rate ceiling**   |
+
+Takeaways:
+
+- **We are now camera-bound, not compute-bound.** Detection finishes in ~3ms,
+  then the loop blocks ~30ms for the next camera frame (`wait`). Real CPU work
+  per frame is only ~4ms; ~30ms/frame is idle headroom.
+- **Full journey: ~10 → ~29 fps (~3×), and a larger latency reduction** once the
+  eliminated 66–100ms staleness is counted. End-to-end is now ≈ one camera frame
+  (~34ms) + ~4ms compute + fresh frames.
+
+### Remaining levers (now that compute is nearly free)
+
+1. **Faster camera FPS** — the only remaining latency lever. Request 60 fps via
+   `CAP_PROP_FPS`; if the webcam supports it at 640×480, `wait` ~30 → ~16ms and
+   the rate approaches ~60 fps. Highest-impact next change.
+2. **Buy back precision for free** — detect can grow to ~30ms before it costs
+   frame rate, so raise resolution (e.g. 960×540) or lower `quad_decimate`
+   toward 1.0 to recover corner precision / range at zero latency cost (via the
+   env knobs). Requires recalibrating `fx`.
 
 ## Risk to watch
 
