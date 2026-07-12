@@ -86,6 +86,10 @@ class EyeOneEuro:
         }
         return self._last
 
+    def set_beta(self, beta: float) -> None:
+        """Update responsiveness live (higher beta = less lag on fast motion)."""
+        self._fx.beta = self._fy.beta = self._fz.beta = beta
+
     def value(self) -> dict | None:
         """Last emitted value without advancing the filters (used to hold
         through a rejected outlier frame)."""

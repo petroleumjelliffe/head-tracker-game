@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from bundle import TAG_SIZE_M
 from camera import FrameGrabber
 from detector import CameraConfig, detect_pose, apply_calibration_offsets
-from filters import EyeOneEuro
+from filters import EyeOneEuro, BETA
 from profiling import Profiler
 
 app = FastAPI()
@@ -95,6 +95,7 @@ async def websocket_endpoint(websocket: WebSocket):
             "tag_to_eye_y_cm":       cfg.get("tag_to_eye_y_cm", 10.0),
             "tag_to_eye_z_cm":       cfg.get("tag_to_eye_z_cm", 2.0),
         },
+        "euro_beta": cfg.get("euro_beta", BETA),
     }
 
     async def receive_config_updates():
@@ -117,6 +118,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     "tag_to_eye_y_cm":       upd.get("tag_to_eye_y_cm", 10.0),
                     "tag_to_eye_z_cm":       upd.get("tag_to_eye_z_cm", 2.0),
                 }
+                live["euro_beta"] = upd.get("euro_beta", BETA)
         except Exception:
             pass
 
@@ -171,6 +173,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     **live["offsets"],
                 )
 
+                eye_filter.set_beta(live["euro_beta"])   # live-tunable from frontend
                 if last_z is not None and abs(eye["eye_z"] - last_z) > OUTLIER_Z_CM:
                     smoothed = eye_filter.value()   # reject flip: hold last output
                 else:

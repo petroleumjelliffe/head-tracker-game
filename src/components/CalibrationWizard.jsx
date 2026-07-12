@@ -13,6 +13,7 @@ const DEFAULTS = {
   tag_to_eye_z_cm: 2,
   fx: 0,
   fy: 0,
+  euro_beta: 0.02,             // One-Euro responsiveness (higher = snappier/less lag)
 };
 
 // eslint-disable-next-line react-refresh/only-export-components
@@ -25,7 +26,8 @@ export function loadCalibration() {
   }
 }
 
-function saveCalibration(cal) {
+// eslint-disable-next-line react-refresh/only-export-components
+export function saveCalibration(cal) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(cal));
 }
 
@@ -39,6 +41,7 @@ export function toBackendConfig(cal) {
     camera_to_screen_y_cm: cal.camera_to_screen_y_cm,
     tag_to_eye_y_cm: cal.tag_to_eye_y_cm,
     tag_to_eye_z_cm: cal.tag_to_eye_z_cm,
+    euro_beta: cal.euro_beta,
   };
 }
 

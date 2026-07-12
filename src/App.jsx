@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import Scene from "./components/Scene";
 import CalibrationWizard, {
   loadCalibration,
+  saveCalibration,
   toBackendConfig,
 } from "./components/CalibrationWizard";
 import CameraSelector from "./components/CameraSelector";
@@ -38,6 +39,14 @@ export default function App() {
     setCalibration(newCal);
     updateCalibration(toBackendConfig(newCal));
     setShowCalibration(false);
+  }
+
+  // Live-tune a single calibration field: update state, persist, push to backend.
+  function patchCalibration(patch) {
+    const newCal = { ...calibration, ...patch };
+    setCalibration(newCal);
+    saveCalibration(newCal);
+    updateCalibration(toBackendConfig(newCal));
   }
 
   return (
@@ -91,6 +100,23 @@ export default function App() {
         <button onClick={() => setShowDebug((v) => !v)} style={btnStyle}>
           {showDebug ? "Hide Debug" : "Show Debug"}
         </button>
+
+        <div style={sliderBoxStyle}>
+          <label style={{ fontSize: "0.7rem", color: "#ccc" }}>
+            Smoothing β: {calibration.euro_beta.toFixed(3)}
+            <span style={{ color: "#888" }}> (higher = snappier)</span>
+          </label>
+          <input
+            type="range"
+            min={0}
+            max={0.2}
+            step={0.005}
+            value={calibration.euro_beta}
+            onChange={(e) => patchCalibration({ euro_beta: Number(e.target.value) })}
+            style={{ width: "100%" }}
+          />
+        </div>
+
         <span
           style={{
             fontSize: "0.75rem",
@@ -136,4 +162,15 @@ const btnStyle = {
   color: "#fff",
   cursor: "pointer",
   backdropFilter: "blur(6px)",
+};
+
+const sliderBoxStyle = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "0.25rem",
+  padding: "0.5rem 0.75rem",
+  borderRadius: 8,
+  background: "rgba(255,255,255,0.15)",
+  backdropFilter: "blur(6px)",
+  width: 160,
 };
