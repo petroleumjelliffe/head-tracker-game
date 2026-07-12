@@ -7,16 +7,18 @@ export const BOX_DEPTH_CM = 24 * INCH_CM; // 60.96 cm
 export default function DioramaBox({ widthCm, heightCm }) {
   const D = BOX_DEPTH_CM;
 
-  const { edgesGeo, gridGeo } = useMemo(() => {
+  const { edgesGeo, gridGeo, screenGeo } = useMemo(() => {
     const W = widthCm / 2;
     const H = heightCm / 2;
     const gs = INCH_CM; // 1" grid spacing
 
     const edgeVerts = [];
     const gridVerts = [];
+    const screenVerts = [];   // grid on the screen plane (z = 0)
 
     const e = (x1, y1, z1, x2, y2, z2) => edgeVerts.push(x1, y1, z1, x2, y2, z2);
     const g = (x1, y1, z1, x2, y2, z2) => gridVerts.push(x1, y1, z1, x2, y2, z2);
+    const sc = (x1, y1, z1, x2, y2, z2) => screenVerts.push(x1, y1, z1, x2, y2, z2);
 
     // Box edges — front opening frame
     e(-W, -H, 0,  W, -H, 0);
@@ -83,19 +85,36 @@ export default function DioramaBox({ widthCm, heightCm }) {
       g(W, -H, -d, W, H, -d);
     }
 
+    // ── Screen-plane grid (z = 0) — the "glass" the box opens through ──
+    for (let x = 0; x <= W + 0.001; x += gs) {
+      sc( x, -H, 0,  x,  H, 0);
+      if (x > 0) sc(-x, -H, 0, -x,  H, 0);
+    }
+    for (let y = 0; y <= H + 0.001; y += gs) {
+      sc(-W,  y, 0, W,  y, 0);
+      if (y > 0) sc(-W, -y, 0, W, -y, 0);
+    }
+
     const edgesGeo = new THREE.BufferGeometry();
     edgesGeo.setAttribute("position", new THREE.Float32BufferAttribute(edgeVerts, 3));
 
     const gridGeo = new THREE.BufferGeometry();
     gridGeo.setAttribute("position", new THREE.Float32BufferAttribute(gridVerts, 3));
 
-    return { edgesGeo, gridGeo };
+    const screenGeo = new THREE.BufferGeometry();
+    screenGeo.setAttribute("position", new THREE.Float32BufferAttribute(screenVerts, 3));
+
+    return { edgesGeo, gridGeo, screenGeo };
   }, [widthCm, heightCm, D]);
 
   return (
     <group>
       <lineSegments geometry={gridGeo}>
         <lineBasicMaterial color="#2e2e2e" />
+      </lineSegments>
+      {/* screen-plane grid: accent + translucent so it reads as "the glass" */}
+      <lineSegments geometry={screenGeo}>
+        <lineBasicMaterial color="#3a7d8c" transparent opacity={0.4} />
       </lineSegments>
       <lineSegments geometry={edgesGeo}>
         <lineBasicMaterial color="#707070" />

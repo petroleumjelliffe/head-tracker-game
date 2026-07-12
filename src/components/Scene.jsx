@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import DioramaBox from "./DioramaBox";
+import ChessBoard from "./ChessBoard";
 
 // Off-axis (asymmetric) frustum projection.
 // The browser window IS the front face of the box. As the eye moves,
@@ -69,19 +70,13 @@ export default function Scene({ eyeRef, zeroRef, screenWidthCm = 52, screenHeigh
         viewportWidthCm={vp.widthCm}
         viewportHeightCm={vp.heightCm}
       />
-      <ambientLight intensity={0.4} />
-      <directionalLight position={[20, 30, 40]} intensity={0.8} />
+      <ambientLight intensity={0.5} />
+      <directionalLight position={[20, 40, 40]} intensity={0.9} />
+      <directionalLight position={[-25, 15, 10]} intensity={0.35} />
       <DioramaBox widthCm={vp.widthCm} heightCm={vp.heightCm} />
-      {/* Two aligned spheres 6" in front of and behind the screen plane.
-          They occlude each other when viewed head-on but separate with lateral motion. */}
-      <mesh position={[0, 0, 6 * 2.54]}>
-        <sphereGeometry args={[4, 32, 32]} />
-        <meshStandardMaterial color="#ff6b35" />
-      </mesh>
-      <mesh position={[0, 0, -6 * 2.54]}>
-        <sphereGeometry args={[4, 32, 32]} />
-        <meshStandardMaterial color="#4488ff" />
-      </mesh>
+      {/* Chessboard centered on the screen plane: the near army pops out in
+          front of the glass, the far army recedes behind it. */}
+      <ChessBoard widthCm={vp.widthCm} heightCm={vp.heightCm} />
     </Canvas>
   );
 }
