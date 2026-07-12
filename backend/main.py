@@ -2,12 +2,14 @@ import asyncio
 import json
 import math
 import subprocess
+import time
 import cv2
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from bundle import TAG_SIZE_M
 from camera import FrameGrabber
 from detector import CameraConfig, detect_pose, apply_calibration_offsets
+from filters import EyeOneEuro
 from profiling import Profiler
 
 app = FastAPI()
@@ -120,13 +122,15 @@ async def websocket_endpoint(websocket: WebSocket):
 
     recv_task = asyncio.create_task(receive_config_updates())
 
-    # Exponential moving average filter for eye position.
-    # ALPHA: weight given to the new frame (0 = frozen, 1 = no smoothing).
-    # OUTLIER_Z_CM: if z jumps by more than this in one frame, treat it as a
-    # bad detection (solvePnP flip) and weight the new value at 5% instead.
-    ALPHA         = 0.35
+    # One-Euro filter for eye position: speed-adaptive smoothing that keeps
+    # latency low on fast head motion while killing jitter when still — a better
+    # lag/jitter trade than the old fixed-alpha EMA. Tune via PIPELINE_EURO_*.
+    # OUTLIER_Z_CM: if z jumps by more than this in one frame, treat it as a bad
+    # detection (solvePnP flip) and hold the previous value rather than chase it
+    # (One-Euro would otherwise *speed up* toward the outlier).
     OUTLIER_Z_CM  = 20.0
-    smoothed: dict | None = None
+    eye_filter    = EyeOneEuro()
+    last_z: float | None = None
 
     # Per-stage latency instrumentation (no-op unless PIPELINE_PROFILE is set).
     profiler = Profiler()
@@ -167,16 +171,13 @@ async def websocket_endpoint(websocket: WebSocket):
                     **live["offsets"],
                 )
 
-                if smoothed is None:
-                    smoothed = eye.copy()
+                if last_z is not None and abs(eye["eye_z"] - last_z) > OUTLIER_Z_CM:
+                    smoothed = eye_filter.value()   # reject flip: hold last output
                 else:
-                    dz    = abs(eye["eye_z"] - smoothed["eye_z"])
-                    alpha = ALPHA if dz < OUTLIER_Z_CM else ALPHA * 0.05
-                    smoothed = {
-                        "eye_x": alpha * eye["eye_x"] + (1 - alpha) * smoothed["eye_x"],
-                        "eye_y": alpha * eye["eye_y"] + (1 - alpha) * smoothed["eye_y"],
-                        "eye_z": alpha * eye["eye_z"] + (1 - alpha) * smoothed["eye_z"],
-                    }
+                    smoothed = eye_filter(
+                        eye["eye_x"], eye["eye_y"], eye["eye_z"], time.perf_counter()
+                    )
+                    last_z = smoothed["eye_z"]
 
                 payload = {
                     "eye_x": smoothed["eye_x"],
@@ -194,7 +195,8 @@ async def websocket_endpoint(websocket: WebSocket):
                     "camera_fx":     live["config"].fx,
                 }
             else:
-                smoothed = None   # reset on loss of detection so we don't drift back in
+                eye_filter.reset()   # reset on loss so re-acquire snaps, no drift-back
+                last_z = None
                 payload = {"detected": False}
 
             with profiler.stage("send"):

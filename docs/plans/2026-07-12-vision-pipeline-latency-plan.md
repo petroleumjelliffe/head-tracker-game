@@ -101,7 +101,12 @@ the loop thread. Fine for debugging, but gate behind a flag for the hot path.
   (Sources 4, 5, 6 — "favor low latency" tuning.) **Note:** capping resolution
   invalidates a previously calibrated `fx` (it's pixel-based); recalibrate at
   the new resolution or clear the stored value to use the 70° FOV estimate.
-- **Step 3** — Replace EMA with One-Euro filter. (Source 7.)
+- **Step 3** — ✅ *Done.* Replaced the fixed-α EMA with a One-Euro filter
+  (`backend/filters.py`), speed-adaptive per-axis smoothing. Outlier gate kept
+  (holds through solvePnP flips). Tune via `PIPELINE_EURO_MINCUTOFF` (jitter
+  when slow) and `PIPELINE_EURO_BETA` (lag on fast motion; **raise for a
+  snappier feel** — default 0.02 is smooth-biased). Verified: ~3.3× jitter
+  reduction when still. (Source 7.)
 - **Step 4** — Frontend: ref+rAF render decoupled from React state, optional
   latency-compensating extrapolation; gate debug corners. (Sources 8, 9.)
 
