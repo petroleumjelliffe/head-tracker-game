@@ -155,9 +155,10 @@ export default function ChessBoard({ widthCm = 40, heightCm = 29 }) {
   }, [s]);
 
   const boardSpan = 8 * s;
+  const zOffset = -boardSpan / 2;   // push the whole board behind the screen (z <= 0)
 
   return (
-    <group>
+    <group position={[0, 0, zOffset]}>
       {/* subtle rim around the board */}
       <mesh position={[0, surfaceY - th, 0]}>
         <boxGeometry args={[boardSpan + 0.5 * s, th, boardSpan + 0.5 * s]} />
