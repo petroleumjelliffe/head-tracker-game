@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import Scene from "./components/Scene";
 import CalibrationWizard, {
   loadCalibration,
@@ -18,13 +18,16 @@ export default function App() {
   const [showCameraSelector, setShowCameraSelector] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
 
-  const { pose: rawPose, connected, detected, livePixelWidth, tagRotation, tagsUsed, tagCorners, imageSize, cameraFx, updateCalibration } =
-    useAprilTagTracking(toBackendConfig(calibration), cameraIndex);
+  const { pose: rawPose, poseRef, connected, detected, livePixelWidth, tagRotation, tagsUsed, tagCorners, imageSize, cameraFx, updateCalibration } =
+    useAprilTagTracking(toBackendConfig(calibration), cameraIndex, showDebug);
 
   // rawPose is already in cm from the backend (eye_x, eye_y, eye_z).
   // zeroPose lets Recenter adjust lateral drift without touching depth.
   const [zeroPose, setZeroPose] = useState({ x: 0, y: 0 });
+  const zeroRef = useRef(zeroPose);
+  useEffect(() => { zeroRef.current = zeroPose; }, [zeroPose]);
 
+  // Throttled copy for UI readouts (debug overlay, calibration distance).
   const eyeCm = {
     x: rawPose.x - zeroPose.x,
     y: rawPose.y - zeroPose.y,
@@ -32,7 +35,7 @@ export default function App() {
   };
 
   function handleRecenter() {
-    setZeroPose({ x: rawPose.x, y: rawPose.y });
+    setZeroPose({ x: poseRef.current.x, y: poseRef.current.y });
   }
 
   function handleCalibrationComplete(newCal) {
@@ -133,7 +136,8 @@ export default function App() {
       </div>
 
       <Scene
-        eyeCm={eyeCm}
+        eyeRef={poseRef}
+        zeroRef={zeroRef}
         screenWidthCm={calibration.screen_width_cm}
         screenHeightCm={calibration.screen_height_cm}
       />

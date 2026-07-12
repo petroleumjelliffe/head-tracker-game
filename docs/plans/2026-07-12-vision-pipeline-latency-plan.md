@@ -108,8 +108,14 @@ the loop thread. Fine for debugging, but gate behind a flag for the hot path.
   live **"Smoothing β" slider** in the frontend (persisted, pushed over the WS
   config channel). Default beta = **0.2** (chosen by feel on-device); slider
   range 0–0.5. Verified: ~3.3× jitter reduction when still. (Source 7.)
-- **Step 4** — Frontend: ref+rAF render decoupled from React state, optional
-  latency-compensating extrapolation; gate debug corners. (Sources 8, 9.)
+- **Step 4** — ✅ *Done (extrapolation deferred).* The hook now writes pose to a
+  full-rate `poseRef` that the R3F `useFrame` camera controller reads directly —
+  the 3D camera no longer waits on a React render. React state (UI readouts,
+  debug overlay) is throttled to ~12Hz. Debug corner arrays are gated behind a
+  `send_corners` flag (on only when the overlay is open), so they're not
+  serialized every frame otherwise. Latency-compensating **extrapolation was
+  deliberately deferred** to avoid disturbing the β=0.2 feel just dialed in — it
+  can be layered into the `useFrame` reader later. (Sources 8, 9.)
 
 Steps 0–1 remove the bulk of *true* latency; Steps 3–4 attack *perceived*
 latency.

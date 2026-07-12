@@ -96,6 +96,7 @@ async def websocket_endpoint(websocket: WebSocket):
             "tag_to_eye_z_cm":       cfg.get("tag_to_eye_z_cm", 2.0),
         },
         "euro_beta": cfg.get("euro_beta", BETA),
+        "send_corners": cfg.get("send_corners", False),
     }
 
     async def receive_config_updates():
@@ -119,6 +120,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     "tag_to_eye_z_cm":       upd.get("tag_to_eye_z_cm", 2.0),
                 }
                 live["euro_beta"] = upd.get("euro_beta", BETA)
+                live["send_corners"] = upd.get("send_corners", False)
         except Exception:
             pass
 
@@ -192,7 +194,8 @@ async def websocket_endpoint(websocket: WebSocket):
                     "tag_yaw_deg":   math.degrees(pose.ry),
                     "tag_roll_deg":  math.degrees(pose.rz),
                     "tags_used":     pose.tags_used,
-                    "tag_corners":   pose.detected_tags,
+                    # Only ship raw corner arrays when the debug overlay wants them.
+                    "tag_corners":   pose.detected_tags if live["send_corners"] else [],
                     "image_width":   live["config"].image_width,
                     "image_height":  live["config"].image_height,
                     "camera_fx":     live["config"].fx,

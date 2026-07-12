@@ -1,18 +1,21 @@
-import { useRef, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import DioramaBox from "./DioramaBox";
 
 // Off-axis (asymmetric) frustum projection.
 // The browser window IS the front face of the box. As the eye moves,
 // the frustum shifts so the virtual box edges stay locked to the screen edges.
-function DioramaCameraController({ eyeCm, viewportWidthCm, viewportHeightCm }) {
+function DioramaCameraController({ eyeRef, zeroRef, viewportWidthCm, viewportHeightCm }) {
   const { camera } = useThree();
-  const eyeRef = useRef(eyeCm);
-
-  useEffect(() => { eyeRef.current = eyeCm; }, [eyeCm]);
 
   useFrame(() => {
-    const { x: ex, y: ey, z: ez } = eyeRef.current;
+    // Read the latest pose straight from the ref every frame — no React render
+    // in the loop. Apply the recenter offset here (depth is untouched).
+    const p = eyeRef.current;
+    const z0 = zeroRef.current;
+    const ex = p.x - z0.x;
+    const ey = p.y - z0.y;
+    const ez = p.z;
     const W = viewportWidthCm / 2;
     const H = viewportHeightCm / 2;
     const eyeZ = Math.max(ez, 5); // clamp: must be in front of screen
@@ -36,6 +39,7 @@ function DioramaCameraController({ eyeCm, viewportWidthCm, viewportHeightCm }) {
   return null;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function physicalViewport(screenWidthCm, screenHeightCm) {
   // Scale full-screen physical size by the fraction of the screen the window occupies.
   const sx = window.innerWidth / window.screen.width;
@@ -43,7 +47,7 @@ export function physicalViewport(screenWidthCm, screenHeightCm) {
   return { widthCm: screenWidthCm * sx, heightCm: screenHeightCm * sy };
 }
 
-export default function Scene({ eyeCm, screenWidthCm = 52, screenHeightCm = 29 }) {
+export default function Scene({ eyeRef, zeroRef, screenWidthCm = 52, screenHeightCm = 29 }) {
   const [vp, setVp] = useState(() => physicalViewport(screenWidthCm, screenHeightCm));
 
   useEffect(() => {
@@ -53,8 +57,6 @@ export default function Scene({ eyeCm, screenWidthCm = 52, screenHeightCm = 29 }
     return () => window.removeEventListener("resize", update);
   }, [screenWidthCm, screenHeightCm]);
 
-  const eye = eyeCm ?? { x: 0, y: 0, z: 70 };
-
   return (
     <Canvas
       style={{ width: "100%", height: "100%", background: "#0d0d0d" }}
@@ -62,7 +64,8 @@ export default function Scene({ eyeCm, screenWidthCm = 52, screenHeightCm = 29 }
       frameloop="always"
     >
       <DioramaCameraController
-        eyeCm={eye}
+        eyeRef={eyeRef}
+        zeroRef={zeroRef}
         viewportWidthCm={vp.widthCm}
         viewportHeightCm={vp.heightCm}
       />
