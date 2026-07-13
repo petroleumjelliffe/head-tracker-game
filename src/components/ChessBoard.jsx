@@ -127,8 +127,19 @@ function Lasers({ origins, color = "#33ff33" }) {
   const { camera } = useThree();
   const meshes = useRef([]);
   const phases = useMemo(() => origins.map(() => Math.random()), [origins]);
+  // Aim each beam to just MISS the eye (a near-miss whizzing past), so it's seen
+  // at an angle instead of dead-on (a beam aimed at the eye is invisible end-on).
+  const offsets = useMemo(
+    () => origins.map(() => new THREE.Vector3(
+      (Math.random() * 2 - 1) * 22,
+      (Math.random() * 2 - 1) * 14 + 4,
+      (Math.random() * 2 - 1) * 6,
+    )),
+    [origins],
+  );
   const up = useMemo(() => new THREE.Vector3(0, 1, 0), []);
   const dir = useMemo(() => new THREE.Vector3(), []);
+  const target = useMemo(() => new THREE.Vector3(), []);
   const mid = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((state) => {
@@ -142,13 +153,14 @@ function Lasers({ origins, color = "#33ff33" }) {
       m.visible = on;
       if (!on) continue;
       const o = origins[i];
-      dir.copy(camera.position).sub(o);
-      const len = dir.length();
+      target.copy(camera.position).add(offsets[i]);  // aim just past the eye
+      dir.copy(target).sub(o);
+      const len = dir.length() * 1.15;               // overshoot slightly past the viewer
       dir.normalize();
-      mid.copy(camera.position).add(o).multiplyScalar(0.5);
+      mid.copy(o).addScaledVector(dir, len / 2);
       m.position.copy(mid);
-      m.quaternion.setFromUnitVectors(up, dir);   // point the cylinder at the eye
-      m.scale.set(1, len, 1);                      // stretch to reach it
+      m.quaternion.setFromUnitVectors(up, dir);
+      m.scale.set(1, len, 1);
     }
   });
 
@@ -161,7 +173,7 @@ function Lasers({ origins, color = "#33ff33" }) {
           visible={false}
           frustumCulled={false}
         >
-          <cylinderGeometry args={[0.3, 0.3, 1, 8]} />
+          <cylinderGeometry args={[0.18, 0.18, 1, 8]} />
           <meshBasicMaterial
             color={color}
             transparent
