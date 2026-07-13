@@ -5,9 +5,9 @@ const STORAGE_KEY = "apriltag_calibration";
 // iMac 24" M1 display: 4480×2520 at 218 PPI → 52.2cm × 29.4cm physical
 const DEFAULTS = {
   tag_size_mm: 34,             // 34 mm per tag in the 4-tag bundle label (measured)
-  screen_width_cm: 52,         // iMac 24" M1 physical display width
-  screen_height_cm: 29,        // iMac 24" M1 physical display height
-  camera_to_screen_y_cm: 20,
+  screen_width_cm: 52,         // physical width of the displayed image
+  screen_height_cm: 29,        // physical height of the displayed image
+  camera_to_screen_top_cm: 2,  // vertical: lens down to the TOP edge of the screen
   camera_to_screen_x_cm: 0,
   tag_to_eye_y_cm: 10,
   tag_to_eye_z_cm: 2,
@@ -38,7 +38,9 @@ export function toBackendConfig(cal) {
     fx: cal.fx,
     fy: cal.fy || cal.fx,
     camera_to_screen_x_cm: cal.camera_to_screen_x_cm,
-    camera_to_screen_y_cm: cal.camera_to_screen_y_cm,
+    // Backend wants camera → screen CENTER; derive it from camera → top edge
+    // plus half the physical screen height.
+    camera_to_screen_y_cm: cal.camera_to_screen_top_cm + cal.screen_height_cm / 2,
     tag_to_eye_y_cm: cal.tag_to_eye_y_cm,
     tag_to_eye_z_cm: cal.tag_to_eye_z_cm,
     euro_beta: cal.euro_beta,
@@ -188,8 +190,17 @@ export default function CalibrationWizard({
             />
             <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)", margin: "0.6rem 0" }} />
             <Field
-              label="Camera → screen center" hint="(vertical — lens to mid-screen)"
-              value={cal.camera_to_screen_y_cm} onChange={(v) => set("camera_to_screen_y_cm", v)} unit="cm"
+              label="Screen width" hint="(displayed image, physical)"
+              value={cal.screen_width_cm} onChange={(v) => set("screen_width_cm", v)} unit="cm"
+            />
+            <Field
+              label="Screen height" hint="(displayed image, physical)"
+              value={cal.screen_height_cm} onChange={(v) => set("screen_height_cm", v)} unit="cm"
+            />
+            <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)", margin: "0.6rem 0" }} />
+            <Field
+              label="Camera → top of screen" hint="(vertical — lens down to top edge)"
+              value={cal.camera_to_screen_top_cm} onChange={(v) => set("camera_to_screen_top_cm", v)} unit="cm"
             />
             <Field
               label="Camera → screen center" hint="(horizontal, usually 0)"
