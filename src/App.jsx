@@ -6,7 +6,6 @@ import CalibrationWizard, {
   toBackendConfig,
 } from "./components/CalibrationWizard";
 import CameraSelector from "./components/CameraSelector";
-import DebugOverlay from "./components/DebugOverlay";
 import { useAprilTagTracking } from "./hooks/useAprilTagTracking";
 
 export default function App() {
@@ -17,6 +16,8 @@ export default function App() {
   );
   const [showCameraSelector, setShowCameraSelector] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
+  const [chessStatus, setChessStatus] = useState(null);
+  const [chessResetSignal, setChessResetSignal] = useState(0);
 
   const { pose: rawPose, poseRef, connected, detected, livePixelWidth, tagRotation, tagsUsed, tagCorners, imageSize, cameraFx, updateCalibration } =
     useAprilTagTracking(toBackendConfig(calibration), cameraIndex, showDebug);
@@ -94,6 +95,14 @@ export default function App() {
         <button onClick={handleRecenter} style={btnStyle}>
           Recenter
         </button>
+        <button onClick={() => setChessResetSignal((n) => n + 1)} style={btnStyle}>
+          New Game
+        </button>
+        {chessStatus && (
+          <span style={chessStatusStyle(chessStatus)}>
+            {chessStatusText(chessStatus)}
+          </span>
+        )}
         <button onClick={() => setShowCalibration(true)} style={btnStyle}>
           Calibrate
         </button>
@@ -140,21 +149,45 @@ export default function App() {
         zeroRef={zeroRef}
         screenWidthCm={calibration.screen_width_cm}
         screenHeightCm={calibration.screen_height_cm}
+        onChessStatus={setChessStatus}
+        chessResetSignal={chessResetSignal}
+        debug={
+          showDebug
+            ? {
+                eyeCm,
+                screenWidthCm: calibration.screen_width_cm,
+                screenHeightCm: calibration.screen_height_cm,
+                tagRotation,
+                tagCorners,
+                imageSize,
+                calibratedFx: cameraFx,
+              }
+            : null
+        }
       />
-
-      {showDebug && (
-        <DebugOverlay
-          eyeCm={eyeCm}
-          screenWidthCm={calibration.screen_width_cm}
-          screenHeightCm={calibration.screen_height_cm}
-          tagRotation={tagRotation}
-          tagCorners={tagCorners}
-          imageSize={imageSize}
-          calibratedFx={cameraFx}
-        />
-      )}
     </div>
   );
+}
+
+function chessStatusText(s) {
+  const mover = s.turn === "w" ? "White" : "Black";
+  if (s.checkmate) return `Checkmate — ${s.turn === "w" ? "Black" : "White"} wins`;
+  if (s.stalemate) return "Stalemate — draw";
+  if (s.draw) return "Draw";
+  return s.inCheck ? `${mover} to move — Check!` : `${mover} to move`;
+}
+
+function chessStatusStyle(s) {
+  const over = s.gameOver;
+  return {
+    fontSize: "0.8rem",
+    textAlign: "center",
+    padding: "0.35rem 0.5rem",
+    borderRadius: 8,
+    color: over ? "#fff" : s.inCheck ? "#ffd27f" : "#cfd8e3",
+    background: over ? "rgba(180,60,60,0.35)" : "rgba(255,255,255,0.12)",
+    backdropFilter: "blur(6px)",
+  };
 }
 
 const btnStyle = {

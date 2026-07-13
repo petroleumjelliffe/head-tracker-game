@@ -1,19 +1,24 @@
-import { useMemo, useRef } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
-import * as THREE from "three";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Chess } from "chess.js";
 
-// Board straddles the screen plane (z = 0): ranks at z > 0 pop OUT toward the
-// viewer, ranks at z < 0 recede behind the glass. With head tracking that makes
-// the near army float out of the monitor while the far army sits inside the box.
+// Playable chess inside the head-tracked diorama. The board straddles/sits behind
+// the screen plane (z = 0): white's army (rank 1) is on the FAR side, black's
+// (rank 8) is NEAREST the viewer, so with head tracking the near pieces pop
+// toward the glass. Rules/legal moves come from chess.js; this file only renders
+// the position and turns clicks into moves (local hot-seat — click both sides).
 
 const LIGHT_SQ = "#d9c7a0";
 const DARK_SQ = "#6b4a2f";
 const WHITE_PC = "#ece9e0";
 const BLACK_PC = "#3a3a42";
+const SELECT_SQ = "#4a7dc4";   // selected square tint
+const MOVE_DOT = "#5fd06a";    // legal-move marker
 
-const BACK_RANK = ["R", "N", "B", "Q", "K", "B", "N", "R"];
 const HALF = 3.5;   // center the 8x8 grid on the origin
-const SHOW_LASERS = false;   // flip to true to re-enable the opposing army's lasers
+const FILES = "abcdefgh";
+
+// square "e4" -> { file: 4, rank: 4 }; file/rank are 0-based file + 1-based rank.
+const squareId = (fileIdx, rank) => FILES[fileIdx] + rank;
 
 // A single piece built from primitives. All dims scale with the square size s;
 // the base sits at local y = 0 (the board surface).
@@ -120,144 +125,181 @@ function Piece({ type, color, s }) {
   }
 }
 
-// Bright green beams that flash on instantaneously from each origin straight to
-// the viewer's eye (the camera). Real cylinders (not 1px GL lines) so they're
-// actually visible; unlit additive green so they glow. Each fires in short
-// bursts on its own randomized cadence, so the army looks like it's firing.
-function Lasers({ origins, color = "#33ff33" }) {
-  const { camera } = useThree();
-  const meshes = useRef([]);
-  const phases = useMemo(() => origins.map(() => Math.random()), [origins]);
-  // Aim each beam to just MISS the eye (a near-miss whizzing past), so it's seen
-  // at an angle instead of dead-on (a beam aimed at the eye is invisible end-on).
-  const offsets = useMemo(
-    () => origins.map(() => new THREE.Vector3(
-      (Math.random() * 2 - 1) * 22,
-      (Math.random() * 2 - 1) * 14 + 4,
-      (Math.random() * 2 - 1) * 6,
-    )),
-    [origins],
-  );
-  const up = useMemo(() => new THREE.Vector3(0, 1, 0), []);
-  const dir = useMemo(() => new THREE.Vector3(), []);
-  const target = useMemo(() => new THREE.Vector3(), []);
-  const mid = useMemo(() => new THREE.Vector3(), []);
-
-  useFrame((state) => {
-    const t = state.clock.elapsedTime;
-    const CYCLE = 0.7;    // seconds between shots
-    const BURST = 0.12;   // seconds the beam stays lit
-    for (let i = 0; i < origins.length; i++) {
-      const m = meshes.current[i];
-      if (!m) continue;
-      const on = ((t + phases[i] * CYCLE) % CYCLE) < BURST;
-      m.visible = on;
-      if (!on) continue;
-      const o = origins[i];
-      target.copy(camera.position).add(offsets[i]);  // aim just past the eye
-      dir.copy(target).sub(o);
-      const len = dir.length() * 1.15;               // overshoot slightly past the viewer
-      dir.normalize();
-      mid.copy(o).addScaledVector(dir, len / 2);
-      m.position.copy(mid);
-      m.quaternion.setFromUnitVectors(up, dir);
-      m.scale.set(1, len, 1);
-    }
-  });
-
-  return (
-    <group>
-      {origins.map((o, i) => (
-        <mesh
-          key={i}
-          ref={(el) => { meshes.current[i] = el; }}
-          visible={false}
-          frustumCulled={false}
-        >
-          <cylinderGeometry args={[0.18, 0.18, 1, 8]} />
-          <meshBasicMaterial
-            color={color}
-            transparent
-            opacity={0.85}
-            blending={THREE.AdditiveBlending}
-            depthWrite={false}
-          />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
-export default function ChessBoard({ widthCm = 40, heightCm = 29 }) {
+export default function ChessBoard({
+  widthCm = 40,
+  heightCm = 29,
+  onStatus,
+  resetSignal = 0,
+}) {
   // Fit the board within ~80% of the window width; keep it square in depth so it
   // spans the same distance in front of and behind the screen.
   const s = Math.min(widthCm * 0.8, 44) / 8;
   const th = 0.14 * s;                 // square tile thickness
   const surfaceY = -heightCm / 2;      // board top aligned with the box floor
 
-  const squares = useMemo(() => {
+  // chess.js holds the authoritative game state; a tick forces a re-render after
+  // each mutation (chess.js mutates in place rather than returning new state).
+  const gameRef = useRef();
+  if (!gameRef.current) gameRef.current = new Chess();
+  const game = gameRef.current;
+  const [, tick] = useReducer((x) => x + 1, 0);
+
+  const [selected, setSelected] = useState(null);   // e.g. "e2" or null
+  const [targets, setTargets] = useState([]);       // legal destination squares
+
+  const report = useMemo(
+    () => (g) => {
+      onStatus?.({
+        turn: g.turn(),
+        inCheck: g.inCheck(),
+        checkmate: g.isCheckmate(),
+        stalemate: g.isStalemate(),
+        draw: g.isDraw(),
+        gameOver: g.isGameOver(),
+      });
+    },
+    [onStatus],
+  );
+
+  // Report initial status once mounted.
+  useEffect(() => { report(game); }, [report, game]);
+
+  // Reset when the parent bumps resetSignal (skip the initial value).
+  const firstReset = useRef(true);
+  useEffect(() => {
+    if (firstReset.current) { firstReset.current = false; return; }
+    game.reset();
+    setSelected(null);
+    setTargets([]);
+    tick();
+    report(game);
+  }, [resetSignal, game, report]);
+
+  function clickSquare(square) {
+    if (game.isGameOver()) return;
+    const piece = game.get(square);
+
+    // Completing a move onto a highlighted target.
+    if (selected && targets.includes(square)) {
+      // Always promote to queen for now (auto-queen).
+      game.move({ from: selected, to: square, promotion: "q" });
+      setSelected(null);
+      setTargets([]);
+      tick();
+      report(game);
+      return;
+    }
+
+    // (Re)selecting one of the side-to-move's own pieces.
+    if (piece && piece.color === game.turn()) {
+      setSelected(square);
+      setTargets(game.moves({ square, verbose: true }).map((m) => m.to));
+      return;
+    }
+
+    // Anything else clears the selection.
+    setSelected(null);
+    setTargets([]);
+  }
+
+  const board = game.board();
+
+  // Flatten the position into renderable pieces. board[i][j]: i=0 is rank 8.
+  const pieces = [];
+  for (let i = 0; i < 8; i++) {
+    for (let j = 0; j < 8; j++) {
+      const cell = board[i][j];
+      if (!cell) continue;
+      const rank = 8 - i;
+      pieces.push({
+        square: cell.square,
+        type: cell.type.toUpperCase(),
+        color: cell.color === "w" ? WHITE_PC : BLACK_PC,
+        x: (j - HALF) * s,
+        z: (rank - 1 - HALF) * s,
+      });
+    }
+  }
+
+  // Tiles, keyed by algebraic square so a click knows where it landed.
+  const tiles = useMemo(() => {
     const out = [];
     for (let f = 0; f < 8; f++) {
-      for (let r = 0; r < 8; r++) {
+      for (let rank = 1; rank <= 8; rank++) {
         out.push({
-          key: `${f}-${r}`,
+          square: squareId(f, rank),
           x: (f - HALF) * s,
-          z: (r - HALF) * s,
-          color: (f + r) % 2 === 1 ? LIGHT_SQ : DARK_SQ,
+          z: (rank - 1 - HALF) * s,
+          light: (f + (rank - 1)) % 2 === 1,
         });
       }
     }
     return out;
   }, [s]);
 
-  const pieces = useMemo(() => {
-    const out = [];
-    const addRow = (r, types, color) =>
-      types.forEach((t, f) =>
-        out.push({ key: `${color}-${f}-${r}`, type: t, color, x: (f - HALF) * s, z: (r - HALF) * s })
-      );
-    // White army on the far ranks (behind the glass, z < 0)
-    addRow(0, BACK_RANK, WHITE_PC);
-    addRow(1, Array(8).fill("P"), WHITE_PC);
-    // Black army on the near ranks (in front of the glass, z > 0)
-    addRow(6, Array(8).fill("P"), BLACK_PC);
-    addRow(7, BACK_RANK, BLACK_PC);
-    return out;
-  }, [s]);
-
   const boardSpan = 8 * s;
   const zOffset = -boardSpan / 2;   // push the whole board behind the screen (z <= 0)
+  const targetSet = new Set(targets);
 
-  // Muzzle points for the near ("opposing") army, in world coords (the board
-  // group below is translated by zOffset, so bake that into z here).
-  const laserOrigins = useMemo(() => {
-    const muzzleY = surfaceY + 0.9 * s;
-    return pieces
-      .filter((p) => p.color === BLACK_PC)
-      .map((p) => new THREE.Vector3(p.x, muzzleY, p.z + zOffset));
-  }, [pieces, s, surfaceY, zOffset]);
+  const setCursor = (on) => { document.body.style.cursor = on ? "pointer" : "default"; };
 
   return (
     <group>
       <group position={[0, 0, zOffset]}>
-      {/* subtle rim around the board */}
-      <mesh position={[0, surfaceY - th, 0]}>
-        <boxGeometry args={[boardSpan + 0.5 * s, th, boardSpan + 0.5 * s]} />
-        <meshStandardMaterial color="#241a12" roughness={0.8} />
-      </mesh>
-      {squares.map((sq) => (
-        <mesh key={sq.key} position={[sq.x, surfaceY - th / 2, sq.z]}>
-          <boxGeometry args={[s, th, s]} />
-          <meshStandardMaterial color={sq.color} roughness={0.65} />
+        {/* subtle rim around the board */}
+        <mesh position={[0, surfaceY - th, 0]}>
+          <boxGeometry args={[boardSpan + 0.5 * s, th, boardSpan + 0.5 * s]} />
+          <meshStandardMaterial color="#241a12" roughness={0.8} />
         </mesh>
-      ))}
-      {pieces.map((p) => (
-        <group key={p.key} position={[p.x, surfaceY, p.z]}>
-          <Piece type={p.type} color={p.color} s={s} />
-        </group>
-      ))}
+
+        {tiles.map((t) => {
+          const isSelected = t.square === selected;
+          const isTarget = targetSet.has(t.square);
+          const color = isSelected ? SELECT_SQ : t.light ? LIGHT_SQ : DARK_SQ;
+          return (
+            <group key={t.square}>
+              <mesh
+                position={[t.x, surfaceY - th / 2, t.z]}
+                onClick={(e) => { e.stopPropagation(); clickSquare(t.square); }}
+                onPointerOver={(e) => { e.stopPropagation(); setCursor(true); }}
+                onPointerOut={() => setCursor(false)}
+              >
+                <boxGeometry args={[s, th, s]} />
+                <meshStandardMaterial
+                  color={color}
+                  roughness={0.65}
+                  emissive={isSelected ? SELECT_SQ : "#000000"}
+                  emissiveIntensity={isSelected ? 0.35 : 0}
+                />
+              </mesh>
+              {isTarget && (
+                <mesh position={[t.x, surfaceY + 0.06 * s, t.z]}>
+                  <cylinderGeometry args={[0.16 * s, 0.16 * s, 0.05 * s, 20]} />
+                  <meshStandardMaterial
+                    color={MOVE_DOT}
+                    emissive={MOVE_DOT}
+                    emissiveIntensity={0.6}
+                    transparent
+                    opacity={0.85}
+                  />
+                </mesh>
+              )}
+            </group>
+          );
+        })}
+
+        {pieces.map((p) => (
+          <group
+            key={p.square}
+            position={[p.x, surfaceY, p.z]}
+            onClick={(e) => { e.stopPropagation(); clickSquare(p.square); }}
+            onPointerOver={(e) => { e.stopPropagation(); setCursor(true); }}
+            onPointerOut={() => setCursor(false)}
+          >
+            <Piece type={p.type} color={p.color} s={s} />
+          </group>
+        ))}
       </group>
-      {SHOW_LASERS && <Lasers origins={laserOrigins} />}
     </group>
   );
 }

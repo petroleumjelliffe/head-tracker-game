@@ -1,7 +1,21 @@
 import { useEffect, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Html } from "@react-three/drei";
 import DioramaBox from "./DioramaBox";
 import ChessBoard from "./ChessBoard";
+import Backdrop from "./Backdrop";
+import Firefly from "./Firefly";
+import DebugOverlay from "./DebugOverlay";
+
+// How far in front of the screen plane (z = 0, the "glass") the debug panel
+// floats, and how big it is in the real world. Positive z pops it out toward the
+// viewer, so it parallaxes with head movement like the near chess pieces.
+const DEBUG_Z_CM = 12;
+const DEBUG_WIDTH_CM = 10;     // physical width of the floating panel
+const DEBUG_PANEL_PX = 300;    // its fixed (border-box) DOM width
+// drei's <Html transform> maps world size ≈ panelPx × scale ÷ 40, where 40 is
+// its internal 400/(distanceFactor||10). Invert that to hit an exact cm width.
+const DEBUG_SCALE = (DEBUG_WIDTH_CM * 40) / DEBUG_PANEL_PX;
 
 // Off-axis (asymmetric) frustum projection.
 // The browser window IS the front face of the box. As the eye moves,
@@ -66,7 +80,7 @@ export function physicalViewport(screenWidthCm, screenHeightCm) {
   return { widthCm: window.innerWidth * cmPerPx, heightCm: window.innerHeight * cmPerPx };
 }
 
-export default function Scene({ eyeRef, zeroRef, screenWidthCm = 52, screenHeightCm = 29 }) {
+export default function Scene({ eyeRef, zeroRef, screenWidthCm = 52, screenHeightCm = 29, onChessStatus, chessResetSignal = 0, debug = null }) {
   const [vp, setVp] = useState(() => physicalViewport(screenWidthCm, screenHeightCm));
 
   useEffect(() => {
@@ -90,13 +104,32 @@ export default function Scene({ eyeRef, zeroRef, screenWidthCm = 52, screenHeigh
         screenWidthCm={screenWidthCm}
         screenHeightCm={screenHeightCm}
       />
+      <Backdrop />
       <ambientLight intensity={0.5} />
       <directionalLight position={[20, 40, 40]} intensity={0.9} />
       <directionalLight position={[-25, 15, 10]} intensity={0.35} />
       <DioramaBox widthCm={vp.widthCm} heightCm={vp.heightCm} />
       {/* Chessboard centered on the screen plane: the near army pops out in
           front of the glass, the far army recedes behind it. */}
-      <ChessBoard widthCm={vp.widthCm} heightCm={vp.heightCm} />
+      <ChessBoard
+        widthCm={vp.widthCm}
+        heightCm={vp.heightCm}
+        onStatus={onChessStatus}
+        resetSignal={chessResetSignal}
+      />
+      <Firefly widthCm={vp.widthCm} heightCm={vp.heightCm} />
+      {debug && (
+        <Html
+          transform
+          center
+          scale={DEBUG_SCALE}
+          position={[-vp.widthCm * 0.26, 0, DEBUG_Z_CM]}
+          zIndexRange={[20, 0]}
+          style={{ pointerEvents: "none" }}
+        >
+          <DebugOverlay {...debug} embedded widthPx={DEBUG_PANEL_PX} />
+        </Html>
+      )}
     </Canvas>
   );
 }

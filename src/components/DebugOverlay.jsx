@@ -151,7 +151,7 @@ function Row({ label, value }) {
   );
 }
 
-export default function DebugOverlay({ eyeCm, screenWidthCm, screenHeightCm, tagRotation, tagCorners, imageSize, calibratedFx }) {
+export default function DebugOverlay({ eyeCm, screenWidthCm, screenHeightCm, tagRotation, tagCorners, imageSize, calibratedFx, embedded = false, widthPx = 290 }) {
   const [vp, setVp] = useState(() => physicalViewport(screenWidthCm, screenHeightCm));
 
   useEffect(() => {
@@ -167,17 +167,17 @@ export default function DebugOverlay({ eyeCm, screenWidthCm, screenHeightCm, tag
   return (
     <div
       style={{
-        position: "absolute",
-        bottom: "1rem",
-        left: "1rem",
         background: "rgba(20,20,20,0.92)",
         border: "1px solid rgba(255,255,255,0.12)",
         borderRadius: 10,
         padding: "0.9rem",
-        width: 290,
         color: "#eee",
-        zIndex: 10,
         backdropFilter: "blur(6px)",
+        // Flat-overlay placement; in 3D (embedded) the parent <Html> positions it.
+        // Embedded uses a fixed border-box width so its physical cm size is exact.
+        ...(embedded
+          ? { position: "relative", boxSizing: "border-box", width: widthPx }
+          : { position: "absolute", bottom: "1rem", left: "1rem", zIndex: 10, width: 290 }),
       }}
     >
       <div style={{ fontSize: "0.8rem", fontWeight: 600, marginBottom: "0.5rem", color: "#aaa" }}>
