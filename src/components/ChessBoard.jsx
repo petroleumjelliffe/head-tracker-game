@@ -13,6 +13,7 @@ const BLACK_PC = "#3a3a42";
 
 const BACK_RANK = ["R", "N", "B", "Q", "K", "B", "N", "R"];
 const HALF = 3.5;   // center the 8x8 grid on the origin
+const SHOW_LASERS = false;   // flip to true to re-enable the opposing army's lasers
 
 // A single piece built from primitives. All dims scale with the square size s;
 // the base sits at local y = 0 (the board surface).
@@ -256,7 +257,7 @@ export default function ChessBoard({ widthCm = 40, heightCm = 29 }) {
         </group>
       ))}
       </group>
-      <Lasers origins={laserOrigins} />
+      {SHOW_LASERS && <Lasers origins={laserOrigins} />}
     </group>
   );
 }
