@@ -19,13 +19,11 @@ function DioramaCameraController({ eyeRef, zeroRef, viewportWidthCm, viewportHei
     // rendered canvas (the actual window into the scene) is offset down by browser
     // chrome and by wherever the window sits on screen. Correct screen-center →
     // viewport-center live so the frustum reference matches the real glass.
-    const cmPerPxX = screenWidthCm / window.screen.width;
-    const cmPerPxY = screenHeightCm / window.screen.height;
+    // Pixels are physically square, so use a single cm/px (see cmPerPixel).
+    const cmPerPx = cmPerPixel(screenWidthCm, screenHeightCm);
     const chromeTop = Math.max(0, window.outerHeight - window.innerHeight);
-    const vpCenterX = (window.screenX + window.innerWidth / 2) * cmPerPxX;
-    const vpCenterY = (window.screenY + chromeTop + window.innerHeight / 2) * cmPerPxY;
-    const offX = vpCenterX - screenWidthCm / 2;   // viewport center right of screen center
-    const offY = vpCenterY - screenHeightCm / 2;  // viewport center below screen center (y down)
+    const offX = (window.screenX + window.innerWidth / 2 - window.screen.width / 2) * cmPerPx;
+    const offY = (window.screenY + chromeTop + window.innerHeight / 2 - window.screen.height / 2) * cmPerPx;
 
     const ex = p.x - z0.x - offX;
     const ey = p.y - z0.y + offY;
@@ -53,12 +51,19 @@ function DioramaCameraController({ eyeRef, zeroRef, viewportWidthCm, viewportHei
   return null;
 }
 
+// Physical size of one screen pixel, in cm. Display pixels are square, so we use
+// a SINGLE density (average of the two measured axes) rather than a per-axis
+// value. This guarantees the rendered aspect ratio matches the display and can't
+// be skewed by small errors in the width/height ruler measurements — those only
+// affect overall scale.
+function cmPerPixel(screenWidthCm, screenHeightCm) {
+  return 0.5 * (screenWidthCm / window.screen.width + screenHeightCm / window.screen.height);
+}
+
 // eslint-disable-next-line react-refresh/only-export-components
 export function physicalViewport(screenWidthCm, screenHeightCm) {
-  // Scale full-screen physical size by the fraction of the screen the window occupies.
-  const sx = window.innerWidth / window.screen.width;
-  const sy = window.innerHeight / window.screen.height;
-  return { widthCm: screenWidthCm * sx, heightCm: screenHeightCm * sy };
+  const cmPerPx = cmPerPixel(screenWidthCm, screenHeightCm);
+  return { widthCm: window.innerWidth * cmPerPx, heightCm: window.innerHeight * cmPerPx };
 }
 
 export default function Scene({ eyeRef, zeroRef, screenWidthCm = 52, screenHeightCm = 29 }) {
