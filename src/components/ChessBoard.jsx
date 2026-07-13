@@ -120,52 +120,58 @@ function Piece({ type, color, s }) {
 }
 
 // Bright green beams that flash on instantaneously from each origin straight to
-// the viewer's eye (the camera). Each beam fires in short bursts on its own
-// randomized cadence, so the army looks like it's firing at you.
+// the viewer's eye (the camera). Real cylinders (not 1px GL lines) so they're
+// actually visible; unlit additive green so they glow. Each fires in short
+// bursts on its own randomized cadence, so the army looks like it's firing.
 function Lasers({ origins, color = "#33ff33" }) {
   const { camera } = useThree();
-  const lineRef = useRef();
+  const meshes = useRef([]);
   const phases = useMemo(() => origins.map(() => Math.random()), [origins]);
-
-  const geo = useMemo(() => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(origins.length * 6), 3));
-    return g;
-  }, [origins]);
+  const up = useMemo(() => new THREE.Vector3(0, 1, 0), []);
+  const dir = useMemo(() => new THREE.Vector3(), []);
+  const mid = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((state) => {
     const t = state.clock.elapsedTime;
-    const pos = geo.attributes.position.array;
-    const CYCLE = 0.9;    // seconds between shots
-    const BURST = 0.07;   // seconds the beam is visible
+    const CYCLE = 0.7;    // seconds between shots
+    const BURST = 0.12;   // seconds the beam stays lit
     for (let i = 0; i < origins.length; i++) {
+      const m = meshes.current[i];
+      if (!m) continue;
       const on = ((t + phases[i] * CYCLE) % CYCLE) < BURST;
+      m.visible = on;
+      if (!on) continue;
       const o = origins[i];
-      const j = i * 6;
-      pos[j] = o.x; pos[j + 1] = o.y; pos[j + 2] = o.z;
-      if (on) {
-        // beam reaches to the eye (camera position)
-        pos[j + 3] = camera.position.x;
-        pos[j + 4] = camera.position.y;
-        pos[j + 5] = camera.position.z;
-      } else {
-        // collapse to a zero-length (invisible) segment
-        pos[j + 3] = o.x; pos[j + 4] = o.y; pos[j + 5] = o.z;
-      }
+      dir.copy(camera.position).sub(o);
+      const len = dir.length();
+      dir.normalize();
+      mid.copy(camera.position).add(o).multiplyScalar(0.5);
+      m.position.copy(mid);
+      m.quaternion.setFromUnitVectors(up, dir);   // point the cylinder at the eye
+      m.scale.set(1, len, 1);                      // stretch to reach it
     }
-    geo.attributes.position.needsUpdate = true;
   });
 
   return (
-    <lineSegments ref={lineRef} geometry={geo} frustumCulled={false}>
-      <lineBasicMaterial
-        color={color}
-        transparent
-        opacity={0.9}
-        blending={THREE.AdditiveBlending}
-        depthWrite={false}
-      />
-    </lineSegments>
+    <group>
+      {origins.map((o, i) => (
+        <mesh
+          key={i}
+          ref={(el) => { meshes.current[i] = el; }}
+          visible={false}
+          frustumCulled={false}
+        >
+          <cylinderGeometry args={[0.3, 0.3, 1, 8]} />
+          <meshBasicMaterial
+            color={color}
+            transparent
+            opacity={0.85}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+          />
+        </mesh>
+      ))}
+    </group>
   );
 }
 
