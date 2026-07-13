@@ -6,7 +6,7 @@ import ChessBoard from "./ChessBoard";
 // Off-axis (asymmetric) frustum projection.
 // The browser window IS the front face of the box. As the eye moves,
 // the frustum shifts so the virtual box edges stay locked to the screen edges.
-function DioramaCameraController({ eyeRef, zeroRef, viewportWidthCm, viewportHeightCm }) {
+function DioramaCameraController({ eyeRef, zeroRef, viewportWidthCm, viewportHeightCm, screenWidthCm, screenHeightCm }) {
   const { camera } = useThree();
 
   useFrame(() => {
@@ -14,8 +14,21 @@ function DioramaCameraController({ eyeRef, zeroRef, viewportWidthCm, viewportHei
     // in the loop. Apply the recenter offset here (depth is untouched).
     const p = eyeRef.current;
     const z0 = zeroRef.current;
-    const ex = p.x - z0.x;
-    const ey = p.y - z0.y;
+
+    // The backend reports the eye relative to the physical SCREEN center, but the
+    // rendered canvas (the actual window into the scene) is offset down by browser
+    // chrome and by wherever the window sits on screen. Correct screen-center →
+    // viewport-center live so the frustum reference matches the real glass.
+    const cmPerPxX = screenWidthCm / window.screen.width;
+    const cmPerPxY = screenHeightCm / window.screen.height;
+    const chromeTop = Math.max(0, window.outerHeight - window.innerHeight);
+    const vpCenterX = (window.screenX + window.innerWidth / 2) * cmPerPxX;
+    const vpCenterY = (window.screenY + chromeTop + window.innerHeight / 2) * cmPerPxY;
+    const offX = vpCenterX - screenWidthCm / 2;   // viewport center right of screen center
+    const offY = vpCenterY - screenHeightCm / 2;  // viewport center below screen center (y down)
+
+    const ex = p.x - z0.x - offX;
+    const ey = p.y - z0.y + offY;
     const ez = p.z;
     const W = viewportWidthCm / 2;
     const H = viewportHeightCm / 2;
@@ -69,6 +82,8 @@ export default function Scene({ eyeRef, zeroRef, screenWidthCm = 52, screenHeigh
         zeroRef={zeroRef}
         viewportWidthCm={vp.widthCm}
         viewportHeightCm={vp.heightCm}
+        screenWidthCm={screenWidthCm}
+        screenHeightCm={screenHeightCm}
       />
       <ambientLight intensity={0.5} />
       <directionalLight position={[20, 40, 40]} intensity={0.9} />
